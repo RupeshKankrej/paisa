@@ -14,6 +14,9 @@ Status: built on branch `phase-13e-fab-keyboard` (from `phase-13d-field-fixes`),
 1. Open the add sheet, tap Name: the + button behind the sheet does not move.
 2. Settings → Add tracked sender (a dialog) still rises above the keyboard.
 
+### Open issues
+- The free-team install expired on 2026-11-06 ("Paisa is no longer available"). It was re-signed from this branch and installed in place with `devicectl`, and the DB was byte-identical afterwards. Next expiry is about 2026-11-13.
+
 ## Phase 13d: Field fixes (2026-11-06)
 
 Status: built on branch `phase-13d-field-fixes` (from `phase-13c-keyboard-layout`), not merged. It covers Rupesh's three reports from the iPhone.
