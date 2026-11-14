@@ -15,7 +15,7 @@ Status: built on branch `phase-13e-fab-keyboard` (from `phase-13d-field-fixes`),
 2. Settings → Add tracked sender (a dialog) still rises above the keyboard.
 
 ### Open issues
-- The free-team install expired on 2026-11-06 ("Paisa is no longer available"). It was re-signed from this branch and installed in place with `devicectl`, and the DB was byte-identical afterwards. Next expiry is about 2026-11-13.
+- The free-team install expired on 2026-11-06 ("Paisa is no longer available"). It was re-signed from this branch and installed in place with `devicectl`, and the DB was byte-identical afterwards. Re-signed again on 2026-11-14 the same way (DB byte-identical). The profile expires 2026-11-21.
 
 ## Phase 13d: Field fixes (2026-11-06)
 
