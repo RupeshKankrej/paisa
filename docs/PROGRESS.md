@@ -15,7 +15,7 @@ Status: built on branch `phase-13e-fab-keyboard` (from `phase-13d-field-fixes`),
 2. Settings → Add tracked sender (a dialog) still rises above the keyboard.
 
 ### Open issues
-- The free-team install expired on 2026-11-06 ("Paisa is no longer available"). It was re-signed from this branch and installed in place with `devicectl`, and the DB was byte-identical afterwards. Re-signed again on 2026-11-14 the same way (DB byte-identical). Re-signed again on 2026-11-22 (DB byte-identical). Re-signed again on 2026-11-29 (DB byte-identical). Re-signed again on 2026-12-07 (DB byte-identical). Re-signed again on 2026-12-14 (DB byte-identical). Re-signed early on 2026-12-16 (DB byte-identical); Xcode reuses a still-valid cached profile, so the three in ~/Library/Developer/Xcode/UserData/Provisioning Profiles were moved aside first. Re-signed again on 2026-12-23 (DB byte-identical). The profile expires 2026-12-30.
+- The free-team install expired on 2026-11-06 ("Paisa is no longer available"). It was re-signed from this branch and installed in place with `devicectl`, and the DB was byte-identical afterwards. Re-signed again on 2026-11-14 the same way (DB byte-identical). Re-signed again on 2026-11-22 (DB byte-identical). Re-signed again on 2026-11-29 (DB byte-identical). Re-signed again on 2026-12-07 (DB byte-identical). Re-signed again on 2026-12-14 (DB byte-identical). Re-signed early on 2026-12-16 (DB byte-identical); Xcode reuses a still-valid cached profile, so the three in ~/Library/Developer/Xcode/UserData/Provisioning Profiles were moved aside first. Re-signed again on 2026-12-23 (DB byte-identical). Re-signed early on 2026-12-26 (DB byte-identical). The profile expires 2027-01-02.
 
 ## Phase 13d: Field fixes (2026-11-06)
 
