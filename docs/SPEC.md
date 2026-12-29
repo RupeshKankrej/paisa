@@ -139,6 +139,8 @@ Build in this order. Phase 0 is a spike that de-risks the only part we cannot co
 | 16. Balances | Running balances for savings, Set balance, transfers and the combined total (5.21); templates for the bank messages that fail today | A savings balance worked by hand over two months matches and does not reset; a transfer changes both accounts and no spending or income figure |
 | 17. Investments | Stocks and mutual funds with prices typed in (5.22), counted in the combined total | Units, invested amount, value and gain match a hand-worked example |
 | 18. Automatic prices | Daily mutual fund prices, and stock prices if a reliable free source exists (5.23) | Works offline with the last known prices and their date; nothing but fund or stock codes leaves the phone. Built for funds, and not even codes leave it; no source for stocks may be used (5.23) |
+| 19. Email alerts | Bank emails as a second way in (5.24): HDFC email templates, the same payment seen by SMS and email counted once, Unparsed messages read again when a format is added, setup steps in Settings | An HDFC email handed over by the Shortcuts automation becomes the right entry; an SMS and an email for one payment make one entry, in either order; a message waiting in Unparsed is read once its format is known |
+| 20. Any bank | The user adds a bank and teaches Paisa its messages (5.25), with no app update | A bank that is not built in is added from sample messages, and its later messages are read; a message that does not match stays in Unparsed |
 
 ### 4.1 Working agreement for Claude Code
 
@@ -493,6 +495,28 @@ The price's line says "AMFI's price" and the history says "From AMFI" or "Typed 
 **Reading the list.** https only, certificate checked, no redirect followed, 30 seconds, at most 8 MB unpacked. Prices become integers in ten-thousandths without a double; the few with more decimals are rounded, halves up. "N.A.", zero, negative, more than eight digits before the point and unreadable dates drop that line only. A file without its column names, or whose last line is not whole, is refused. All prices are stored together or none.
 
 **Failure.** Every price stays as it was. The status says in a sentence what went wrong, with the date and time of the last good update and Refresh.
+
+### 5.24 Email alerts (Phase 19)
+
+Agreed with Rupesh on 2026-12-30. News reports say HDFC and other banks stop SMS for UPI payments of ₹500 or less from January 2027 (HDFC from the 1st), while emails continue. The bank's own notice has not been seen.
+
+**How it gets in.** A second Shortcuts personal automation, **Email** from the bank's alert address, set to run immediately, runs the same `Ingest bank message` intent (2.1) with the email as input. Paisa never signs in to a mailbox and never goes online for this. The Share Extension stays the manual way. The email has to reach Apple's Mail app, and how quickly it does depends on the account.
+
+**Reading it.** An email is longer than an SMS and can carry a greeting, a footer, links and HTML leftovers. Templates match only the sentence that states the transaction. As for SMS, a message that does not match is kept whole in Unparsed and nothing is guessed. Wording is confirmed only by a real message; one that is not yet confirmed is marked so in the code and in PROGRESS.
+
+**One payment, two messages.** A payment can send an SMS and an email. With the same reference number, amount, direction and account they are one entry, whichever comes first, and the later one only fills in what the first lacked, never what the user has changed. Without a reference on both, the same amount, direction and account within a short time from the other channel is not dropped by itself: both are kept and the user is asked. Two equal payments by the same channel are always two entries.
+
+**Unparsed is read again** when the app has a format it did not have before, and on request. A message read this way keeps its own date, and one the user has already added by hand is offered as a match and not added twice.
+
+**Setup** is in Settings, with the steps for the SMS and the email automation.
+
+### 5.25 Any bank (Phase 20)
+
+**Adding.** Settings lists banks. A bank has a name, the words or sender that identify its messages, and the accounts it holds. HDFC is built in; the `bank` enum gives way to a table, and existing rows keep their bank.
+
+**Teaching a format.** The user pastes a message or picks one from Unparsed, marks the amount, date, payee, account digits and, if there is one, the reference, and says whether money went out or came in. Paisa turns that into a pattern, with the rest of the sentence as fixed text, and shows how it reads the user's other messages before it is saved. A format can be edited, switched off and deleted; entries already made stay.
+
+**Safety.** A format needs an amount, a direction and an account to be saved. A message that matches two formats differently, or has an impossible amount or date, goes to Unparsed. A format can never run code or hang the app: the user marks parts, and never types a pattern.
 
 ## 6. iOS home-screen widget
 
