@@ -36,6 +36,7 @@ Status: built on branch `phase-19-email-alerts`, not merged or pushed. SPEC 5.24
 7. If the email automation ran before this install, check Unparsed for those emails.
 
 ### Open issues
+- Installed on the iPhone 15 on 2026-12-30 (`b8cf3bc`, schema 11), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. The SMS automation with the new Kind setting, the email automation and the figures are for Rupesh to check. The profiles were renewed and expire on 2027-01-06 at 00:45 IST.
 - **Waiting for real samples:** one debit and one credit email from HDFC, with the details changed. To correct a format, change its sentence in `hdfc_email.dart` and its sample in `test/hdfc_email_test.dart`; waiting emails are then read again by themselves.
 - Apple does not say what the Email automation hands over, or whether it runs on a locked iPhone. Only the phone can show it (SPEC 5.24).
 - Emails the Phase 18 app reads before this install are kept only if they contain "HDFC Bank".
