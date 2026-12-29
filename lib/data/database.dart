@@ -384,7 +384,7 @@ class AppDatabase extends _$AppDatabase {
     ]) {
       final (text, bank) = (row.rawText, row.bank);
       if (text == null || bank == null) continue;
-      final parsed = parseMessage(normaliseMessage(text), bank);
+      final parsed = parseMessage(text, bank);
       if (parsed == null) continue;
       await (update(ingestLog)..where(
             (l) => l.fingerprint.equals(fingerprintOf(normaliseMessage(text))),
@@ -466,7 +466,7 @@ class AppDatabase extends _$AppDatabase {
             ))
             .get();
     for (final row in rows) {
-      final parsed = parseMessage(normaliseMessage(row.rawText!), row.bank!);
+      final parsed = parseMessage(row.rawText!, row.bank!);
       if (parsed?.counterparty != row.counterparty) continue;
       await (update(transactions)..where((t) => t.id.equals(row.id))).write(
         TransactionsCompanion(

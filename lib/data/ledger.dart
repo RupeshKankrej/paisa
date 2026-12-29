@@ -194,6 +194,6 @@ class Ledger {
         !text.toLowerCase().contains('bal')) {
       return null;
     }
-    return parseMessage(normaliseMessage(text), bank)?.balancePaise;
+    return parseMessage(text, bank)?.balancePaise;
   }
 }

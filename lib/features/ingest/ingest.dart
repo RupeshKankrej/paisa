@@ -202,7 +202,7 @@ Future<({ParsedMessage parsed, TransactionRow row})?> _parse(
   if (raw == null || raw.startsWith('{')) return null;
   final bank = await _matchBank(db, raw);
   if (bank == null) return null;
-  final parsed = parseMessage(normaliseMessage(raw), bank);
+  final parsed = parseMessage(raw, bank);
   if (parsed == null) return null;
   // The message has only a date, so the time of day comes from its arrival.
   final at = (message.receivedAt ?? message.ingestedAt).toLocal();
@@ -403,7 +403,7 @@ Future<void> _insertQuickAdd(AppDatabase db, _QuickAdd add) async {
 }
 
 Future<Bank?> _matchBank(AppDatabase db, String raw) async {
-  final text = normaliseMessage(raw).toLowerCase();
+  final text = messageWords(raw).toLowerCase();
   final senders = await db.select(db.trackedSenders).get();
   for (final sender in senders) {
     if (text.contains(sender.matchPattern.toLowerCase())) return sender.bank;

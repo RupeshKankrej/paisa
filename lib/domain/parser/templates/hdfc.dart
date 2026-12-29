@@ -4,23 +4,35 @@ import '../template.dart';
 final hdfcTemplates = [
   MessageTemplate(
     TransactionType.debit,
-    r'Sent Rs\.(?<amount>[\d,]+\.?\d*) From HDFC Bank A/C \*(?<last4>\d{4}) '
-    r'To (?<party>.+?) On (?<date>'
+    r'Sent Rs\.'
+    '$amountPattern'
+    r' From HDFC Bank A/C \*(?<last4>\d{4}) '
+    r'To '
+    '$partyPattern'
+    r' On (?<date>'
     '$datePattern'
-    r') Ref (?<ref>\d+)',
+    r') Ref (?<ref>\d{1,30})',
   ),
   MessageTemplate(
     TransactionType.credit,
-    r'INR (?<amount>[\d,]+\.?\d*) deposited in HDFC Bank A/c XX(?<last4>\d{4}) '
+    r'INR '
+    '$amountPattern'
+    r' deposited in HDFC Bank A/c XX(?<last4>\d{4}) '
     r'on (?<date>'
     '$datePattern'
-    r') for (?<party>.+?)\.Avl bal(?: INR (?<balance>[\d,]+(?:\.\d{1,2})?))?',
+    r') for '
+    '$partyPattern'
+    r'\.Avl bal(?: INR (?<balance>[\d,]{1,20}(?:\.\d{1,2})?))?',
   ),
   MessageTemplate(
     TransactionType.credit,
-    r'Rs\.(?<amount>[\d,]+\.?\d*) credited to HDFC Bank A/c XX(?<last4>\d{4}) '
+    r'Rs\.'
+    '$amountPattern'
+    r' credited to HDFC Bank A/c XX(?<last4>\d{4}) '
     r'on (?<date>'
     '$datePattern'
-    r') from (?:VPA )?(?<party>.+?) \(UPI\D*(?<ref>\d+)\)',
+    r') from (?:VPA )?'
+    '$partyPattern'
+    r' \(UPI\D{0,30}(?<ref>\d{1,30})\)',
   ),
 ];

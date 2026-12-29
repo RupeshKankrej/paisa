@@ -90,6 +90,72 @@ void main() {
     );
   });
 
+  group('messageWords', () {
+    test('drops tags, entities and invisible characters', () {
+      expect(
+        messageWords(
+          '<html><body><!-- x --><p>Dear\u00A0Customer,</p>'
+          '<td>Rs.<b>1,200</b>.50</td><td>A\u200B&amp;B&nbsp;&#8377;5 '
+          '&#x20B9;6 &copy; 3 < 4</td><br/>\r\n end</body></html>',
+        ),
+        'Dear Customer, Rs.1,200.50 A&B ₹5 ₹6 &copy; 3 < 4 end',
+      );
+    });
+
+    test('leaves the messages of today as they were', () {
+      for (final text in [debitSample, creditSample, upiCreditSample]) {
+        expect(messageWords(text), text);
+      }
+    });
+
+    test('a known message inside an email is read', () {
+      final parsed = parseMessage(
+        '<div>Dear&nbsp;Customer,</div>\u200B<div>'
+        '${debitSample.replaceAll(' ', '&nbsp;\n').replaceFirst('120.00', '<b>120.00</b>')}'
+        '</div><div>${'Never share your OTP. ' * 500}</div>',
+        Bank.hdfc,
+      )!;
+      expect(parsed.amountPaise, 12000);
+      expect(parsed.counterparty, 'SAMPLE ENTERPRISES');
+      expect(parsed.refNo, '600000000001');
+    });
+
+    test('a long message is cut between words', () {
+      final cut = 'x ' * ((maxMessageLength - debitSample.length) ~/ 2 + 3);
+      // The limit falls inside the reference number.
+      expect((cut + debitSample).length, greaterThan(maxMessageLength));
+      expect(parseMessage(cut + debitSample, Bank.hdfc), isNull);
+      expect(messageWords('x' * (maxMessageLength + 1)), isEmpty);
+    });
+  });
+
+  test('no pattern hangs on a long text made to be slow', () {
+    // Each repeats the start of a format, or a run its parts could backtrack in.
+    for (final part in [
+      'Sent Rs.1 From HDFC Bank A/C *4321 To ',
+      'INR 1 deposited in HDFC Bank A/c XX4321 on 28-OCT-26 for ',
+      'Rs.1 credited to HDFC Bank A/c XX1111 on 31-10-26 from a (UPI ',
+      'Rs.1111111111',
+      '1',
+      ' ',
+      '<',
+      '<a',
+      '&#',
+      '&nbsp;',
+      '<b>',
+      '<!--',
+      '<!---',
+    ]) {
+      final clock = Stopwatch()..start();
+      expect(
+        parseMessage(part * (maxMessageLength ~/ part.length), Bank.hdfc),
+        isNull,
+        reason: part,
+      );
+      expect(clock.elapsed, lessThan(const Duration(seconds: 1)), reason: part);
+    }
+  });
+
   group('parseMessageDate', () {
     test('all three formats, two-digit years as 20YY', () {
       expect(parseMessageDate('30/10/26'), DateTime(2026, 10, 30));

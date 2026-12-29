@@ -15,11 +15,22 @@ enum Inbox {
     return container.appendingPathComponent("inbox.jsonl")
   }
 
+  /// The app reads no more of a message than this (parser.dart).
+  static let maxLength = 65_536
+
+  /// Cut between words, as half a reference number would pass for a whole one.
+  static func limited(_ text: String) -> String {
+    guard text.utf16.count > maxLength else { return text }
+    let head = String(decoding: Array(text.utf16.prefix(maxLength)), as: UTF16.self)
+    guard let end = head.lastIndex(where: \.isWhitespace) else { return head }
+    return String(head[..<end])
+  }
+
   static func append(
     _ text: String, to url: URL, now: Date = Date(), source: String = "intent"
   ) throws {
     try appendLine(
-      ["text": text, "received_at": ISO8601DateFormatter().string(from: now), "source": source],
+      ["text": limited(text), "received_at": ISO8601DateFormatter().string(from: now), "source": source],
       to: url)
   }
 

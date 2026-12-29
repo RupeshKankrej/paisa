@@ -21,6 +21,14 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(lines[1].contains("\"source\":\"share\""))
   }
 
+  func testALongMessageIsCutBetweenWords() {
+    XCTAssertEqual(Inbox.limited("Ref 600000000001"), "Ref 600000000001")
+    let long = String(repeating: "x ", count: Inbox.maxLength / 2 - 4) + "Ref 600000000001"
+    let kept = Inbox.limited(long)
+    XCTAssertTrue(kept.hasSuffix("Ref"))
+    XCTAssertLessThanOrEqual(kept.utf16.count, Inbox.maxLength)
+  }
+
   func testClaimKeepsUnackedLinesAndNewArrivals() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
