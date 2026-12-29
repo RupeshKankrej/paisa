@@ -219,7 +219,7 @@ Future<bool> _isDuplicate(
   final sameRef = await (db.select(
     db.transactions,
   )..where((t) => t.refNo.equals(refNo))).get();
-  return [...sameRef, ...await db.transferRows()].any(
+  return [...sameRef, ...await db.heldRows()].any(
     (r) =>
         r.refNo == refNo &&
         r.amountPaise == parsed.amountPaise &&

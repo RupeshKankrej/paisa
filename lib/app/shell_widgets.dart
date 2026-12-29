@@ -325,6 +325,90 @@ class NameAndAmounts extends StatelessWidget {
         );
 }
 
+/// Two or three lines of a row, each with its own figure at the end, so a wide
+/// caption takes no room from the name. At large text sizes the figures go
+/// under the lines.
+class PairedLines extends StatelessWidget {
+  const PairedLines({super.key, required this.lines, required this.figures});
+
+  final List<Widget> lines;
+  final List<Widget> figures;
+
+  @override
+  Widget build(BuildContext context) => largeText(context)
+      ? NameAndAmounts(
+          name: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: lines,
+          ),
+          amounts: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            spacing: 2,
+            children: figures,
+          ),
+        )
+      : Column(
+          spacing: 2,
+          children: [
+            for (final (i, line) in lines.indexed)
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: line),
+                  ?figures.elementAtOrNull(i),
+                ],
+              ),
+          ],
+        );
+}
+
+/// One of a few choices, outlined when it is the one.
+class ChoiceTile extends StatelessWidget {
+  const ChoiceTile({
+    super.key,
+    required this.label,
+    required this.detail,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String detail;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    child: Material(
+      color: context.palette.surfaceRaised,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.chip),
+        side: selected
+            ? BorderSide(color: context.palette.textPrimary, width: 2)
+            : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 2,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(detail, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// Whether the text size is past iOS's normal steps, where a row laid out for
 /// one line runs out of width.
 bool largeText(BuildContext context) =>

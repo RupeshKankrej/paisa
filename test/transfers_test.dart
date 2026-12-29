@@ -86,6 +86,7 @@ void main() {
     (await db.select(db.accounts).get()).firstWhere((a) => a.id == savings),
     await rows(),
     await transfers(),
+    await db.select(db.trades).get(),
     await db.select(db.balancePoints).get(),
   );
   Future<int?> balance() async => (await ledger()).balance;
@@ -331,6 +332,7 @@ void main() {
     Future<WorkbookData> data() async => (
       rows: await rows(),
       transfers: await transfers(),
+      holdings: await db.holdingFigures(),
       categories: await db.watchCategories().first,
       accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,
@@ -391,7 +393,7 @@ void main() {
       final json = jsonDecode(
         await exportJson(db, DateTime(2026)),
       ) as Map<String, dynamic>;
-      expect(json['schema_version'], 8);
+      expect(json['schema_version'], 9);
       expect((json['transfers'] as List).single['amountPaise'], 20000);
       expect((json['balance_points'] as List).single['amountPaise'], 5);
     });
@@ -678,6 +680,7 @@ void main() {
           '2026-10';
       await settle(tester);
       await tap(tester, find.text('RAINY DAY'));
+      await tap(tester, find.text('Mark as…'));
       await tap(tester, find.text('Mark as transfer'));
       expect(find.text('Join the matching message'), findsOneWidget);
       await tap(tester, find.widgetWithText(FilledButton, 'Mark as transfer'));
@@ -698,7 +701,7 @@ void main() {
       await pumpApp(tester);
       await tap(tester, find.text('By hand'));
       expect(find.byType(KeypadAmount), findsOneWidget);
-      expect(find.text('Mark as transfer'), findsNothing);
+      expect(find.textContaining('Mark as'), findsNothing);
     });
 
     testWidgets('a new savings account starts from today\'s balance', (

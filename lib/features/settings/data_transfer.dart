@@ -10,8 +10,8 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../../domain/quanto_csv.dart';
 
-/// Every transaction, in the Quanto columns. Transfers are left out: the format
-/// has only Expense and Income, and they are neither (SPEC 5.10).
+/// Every transaction, in the Quanto columns. Transfers and investments are left
+/// out: the format has only Expense and Income, and they are neither (SPEC 5.10).
 Future<String> exportCsv(AppDatabase db) async {
   final names = {
     for (final c in await db.select(db.categories).get()) c.id: c.name,
@@ -53,6 +53,9 @@ Future<String> exportJson(AppDatabase db, DateTime now) async {
     'transactions': json(await db.select(db.transactions).get()),
     'balance_points': json(await db.select(db.balancePoints).get()),
     'transfers': json(await db.select(db.transfers).get()),
+    'holdings': json(await db.select(db.holdings).get()),
+    'trades': json(await db.select(db.trades).get()),
+    'holding_prices': json(await db.select(db.holdingPrices).get()),
   });
 }
 
@@ -68,7 +71,7 @@ Future<ImportPlan> planImport(AppDatabase db, QuantoParse parsed) async {
   final existing = [
     ...await db.select(db.transactions).get(),
     // Still in Paisa, so an older export must not bring them back as spending.
-    ...await db.transferRows(),
+    ...await db.heldRows(),
   ];
   final newRows = rowsNotIn(parsed.rows, [
     for (final t in existing)

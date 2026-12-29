@@ -1,5 +1,46 @@
 # Progress
 
+## Phase 17: Investments (2026-12-29)
+
+Status: built on branch `phase-17-investments` (from `phase-16-balances`), not merged or pushed. SPEC 5.22. **Not on the iPhone, which has Phase 16 (schema 8).**
+
+### What was built
+- **Data:** schema 9 adds `holdings`, `trades` and `holding_prices` and touches nothing else. Backups from schema 5 to 8 restore.
+- **Maths** (`lib/domain/holdings.dart`, pure Dart, no doubles): units, average cost, value, gain and percent, with `BigInt` inside so large figures cannot overflow. The rules are in SPEC 5.22.
+- **Accounts tab:** an Investments section, a list per kind and a page per holding: Buy, Sell, Update price, edit, delete with Undo. The total includes them and names any without a price.
+- **Accounts:** a purchase or sale can name an account and then works like a transfer in balances, "left this month", Activity, the savings entries, Budget, Summary and the widget's "left".
+- **Mark as investment** on a bank message, for purchases and sales, with **Not an investment** to undo. With two or more accounts the button in the edit sheet is now "Mark as…", which offers transfer or investment.
+- **Exports:** an Investments sheet in Excel, a section in the AI report, three tables in JSON. CSV leaves them out, and Settings says so.
+
+### Decisions
+- The starting units hold everything dated up to that moment, as a balance point does. Without this, marking an old SIP message would add its units twice.
+- "Invested" on Budget and Summary: SPEC 5.22 has a purchase lower "left this month", so the line for transfers says why. No value or gain is on those tabs.
+- The widget's JSON keeps its shape: `transfers_paise` now nets investments too, so its "moved out" text stays true. No Swift changed.
+- Excel's month file lists holdings as they are on the export day; only purchases and sales are the month's.
+- The keypad part of the transfer sheet is now `KeypadSheet`, shared with the new sheets.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 394 passed, 42 more than Phase 16; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_8.sql` was written by the Phase 16 build, before any change. After the upgrade every amount that build showed is the same: the four tabs for two months and both accounts (the savings account's Analytics is not compared, as its chart labels cannot be told from its amounts), the Accounts tab and the savings entries.
+- A fund worked by hand with four-decimal units, two purchases and a partial sale, in the maths tests and again through the screens; the largest figures the keypad takes (`test/holdings_test.dart`, `test/investments_test.dart`).
+- Rendered with invented data and San Francisco: every new screen in light and dark, iPhone SE and 15, normal and 1.35x text. No overflow.
+- The iOS app builds for the simulator. It was not run there or on the iPhone.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every figure is as before, and the Accounts tab has an empty Investments section.
+2. Add one fund with units, what you paid and today's price, from the fund's own app. Value and gain match that app to the rupee, and the total grew by the value.
+3. Add a stock without a price: it is named under the total as not counted.
+4. Buy with an account: that account goes down by the amount, Activity shows a neutral row, and spending does not move.
+5. Open the bank message of a real SIP → Mark as… → Mark as investment. It leaves spending; then Not an investment brings it back as it was.
+6. VoiceOver on a gain and on a loss; Buy and Update price with the keypad on the phone.
+7. The "Spent and remaining" widget after buying from the default account.
+
+### Open issues
+- A purchase typed in with an account and its bank message both count until the message is marked and joined. Paisa offers the match but does nothing by itself.
+- A holding's name is cut in its page's title at large text; the list shows two lines of it.
+- What past sales made is not shown, only the gain on what is still held.
+- Automatic prices are Phase 18 and still need Rupesh's yes to going online.
+
 ## Phase 16: Balances (2026-12-29)
 
 Status: built on branch `phase-16-balances` (from `phase-15-accounts`), not merged or pushed. SPEC 5.21. **On the iPhone since 2026-12-29 (schema 8).**

@@ -6,6 +6,7 @@ import 'package:drift/drift.dart'
         OpeningDetails,
         QueryExecutor,
         QueryExecutorUser,
+        Value,
         driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paisa/app/router.dart';
 import 'package:paisa/app/shell_widgets.dart';
 import 'package:paisa/data/database.dart';
+import 'package:paisa/data/ledger.dart';
 import 'package:paisa/data/providers.dart';
 import 'package:paisa/domain/budget.dart' show sumPaise;
 import 'package:paisa/domain/models.dart';
@@ -28,6 +30,9 @@ final _schema6 = File('test/fixtures/schema_6.sql').readAsStringSync();
 
 /// After the build with separate accounts, which is on the iPhone.
 final _schema7 = File('test/fixtures/schema_7.sql').readAsStringSync();
+
+/// After the Phase 16 build, which is on the iPhone.
+final _schema8 = File('test/fixtures/schema_8.sql').readAsStringSync();
 
 /// What that build showed for its savings account. Recorded by running it.
 const _savingsBefore = <String, List<String>>{
@@ -44,6 +49,288 @@ const _savingsBefore = <String, List<String>>{
   'Budget 2026-11': ['₹1,665.00', '₹4,223.00 left', 'of ₹5,000.00'],
   'Activity 2026-10': ['₹666.00', '₹666', '₹666', '₹666'],
   'Budget 2026-10': ['₹666.00', '₹5,000.00 left', 'of ₹5,000.00'],
+};
+
+/// Every amount the Phase 16 build showed for schema_8.sql, by current account.
+/// Recorded by running it. The savings account's Analytics is left out, as its
+/// chart axes cannot be told from its amounts.
+const _phase16 = <int, Map<String, List<String>>>{
+  1: {
+    'Activity 2026-11': [
+      '₹30,549.25',
+      '+₹500',
+      '+₹500',
+      '₹450',
+      '₹450',
+      '-₹20,000',
+      '₹5,099.25',
+      '₹999',
+      '₹4,100.25',
+      '₹25,000',
+      '₹25,000',
+      '+₹1,00,000',
+      '+₹1,00,000',
+    ],
+    'Summary 2026-11': [
+      '₹30,549.25',
+      'Over salary by ₹20,549.25',
+      '₹20,000.00 transferred out',
+      'Category limits add up to ₹31,000.00, more than the salary by ₹1,000.00.',
+      '₹450.00',
+      '1.47%',
+      'of ₹26,000.00',
+      '₹25,000.00',
+      '81.84%',
+      'of ₹4,000.00',
+      '₹4,100.25',
+      '13.42%',
+      'of ₹1,000.00',
+      '₹999.00',
+      '3.27%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+    ],
+    'Budget 2026-11': [
+      '-₹20,549.25',
+      'of ₹30,000.00',
+      'Over salary by ₹20,549.25',
+      '₹20,000.00 transferred out',
+      '₹1,000.00 left',
+      'of ₹26,000.00',
+      '₹1.00 left',
+      'of ₹1,000.00',
+      '-₹100.25 left',
+      'of ₹4,000.00',
+    ],
+    'Analytics 2026-11': [
+      '₹1,00,500.00',
+      '₹30,549.25',
+      '₹69,950.75',
+      'Average ₹1,018.31 a day',
+      'Over salary by ₹549.25',
+      'The outer edge is total spend, ₹30,549.25. The thin ring is the salary, ₹30,000.00.',
+      'Limit ₹26,000.00 · Spent ₹25,000.00 · Remaining ₹1,000.00',
+      'Limit ₹1,000.00 · Spent ₹999.00 · Remaining ₹1.00',
+      'Limit ₹4,000.00 · Spent ₹4,100.25 · Remaining -₹100.25',
+      'Spent ₹450.00',
+    ],
+    'Activity 2026-10': [
+      '₹27,465.50',
+      '+₹1,500.75',
+      '₹2,465.50',
+      '₹120',
+      '₹2,345.50',
+      '₹25,000',
+      '₹25,000',
+      '+₹1,00,000',
+      '+₹1,00,000',
+    ],
+    'Summary 2026-10': [
+      '₹27,465.50',
+      '₹74,035.25 left of ₹1,00,000.00',
+      '₹1,500.75 transferred in',
+      '₹120.00',
+      '0.44%',
+      'of ₹26,000.00',
+      '₹25,000.00',
+      '91.02%',
+      '₹2,345.50',
+      '8.54%',
+      'of ₹4,000.00',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+    ],
+    'Budget 2026-10': [
+      '₹74,035.25',
+      'of ₹1,00,000.00',
+      '₹1,500.75 transferred in',
+      '₹1,000.00 left',
+      'of ₹26,000.00',
+      '₹4,000.00 left',
+      'of ₹4,000.00',
+    ],
+    'Analytics 2026-10': [
+      '₹1,00,000.00',
+      '₹27,465.50',
+      '₹72,534.50',
+      'Average ₹885.98 a day',
+      'Limit ₹26,000.00 · Spent ₹25,000.00 · Remaining ₹1,000.00',
+      'Limit ₹4,000.00 · Spent ₹0.00 · Remaining ₹4,000.00',
+      '₹70,000.00',
+      'Spent ₹120.00',
+      'No limit · Spent ₹2,345.50',
+    ],
+    'Accounts': [
+      '₹1,66,723.25',
+      '₹66,723.25 in savings + ₹1,00,000.00 left this month',
+      '₹1,00,000.00',
+      '₹66,723.25',
+    ],
+    'Entries': [
+      '₹66,723.25',
+      '+₹555',
+      '₹66,723.25',
+      '₹888',
+      '₹66,168.25',
+      '+₹20,000',
+      '₹67,056.25',
+      '₹777',
+      '₹47,056.25',
+      '-₹1,500.75',
+      '₹47,833.25',
+      '₹666',
+      '₹49,334',
+      '₹50,000',
+    ],
+  },
+  2: {
+    'Activity 2026-11': [
+      '₹1,665.00',
+      '₹888',
+      '+₹555',
+      '+₹555',
+      '₹888',
+      '₹888',
+      '₹777',
+      '₹777',
+      '+₹20,000',
+    ],
+    'Summary 2026-11': [
+      '₹1,665.00',
+      '₹888.00',
+      '53.33%',
+      'of ₹5,000.00',
+      '₹777.00',
+      '46.67%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+    ],
+    'Budget 2026-11': [
+      '₹66,723.25',
+      '₹1,665.00',
+      '₹4,223.00 left',
+      'of ₹5,000.00',
+    ],
+    'Activity 2026-10': ['₹666.00', '₹666', '-₹1,500.75', '₹666', '₹666'],
+    'Summary 2026-10': [
+      '₹666.00',
+      '₹666.00',
+      '100.00%',
+      'of ₹5,000.00',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+      '₹0.00',
+      '0.00%',
+    ],
+    'Budget 2026-10': [
+      '₹66,723.25',
+      '₹666.00',
+      '₹5,000.00 left',
+      'of ₹5,000.00',
+    ],
+    'Accounts': [
+      '₹1,66,723.25',
+      '₹66,723.25 in savings + ₹1,00,000.00 left this month',
+      '₹1,00,000.00',
+      '₹66,723.25',
+    ],
+    'Entries': [
+      '₹66,723.25',
+      '+₹555',
+      '₹66,723.25',
+      '₹888',
+      '₹66,168.25',
+      '+₹20,000',
+      '₹67,056.25',
+      '₹777',
+      '₹47,056.25',
+      '-₹1,500.75',
+      '₹47,833.25',
+      '₹666',
+      '₹49,334',
+      '₹50,000',
+    ],
+  },
 };
 
 /// Every amount the Phase 14 app (schema 5) showed for that database on each
@@ -205,11 +492,22 @@ void main() {
   });
   tearDown(() => db.close());
 
-  /// Every amount on the four tabs, for November and then October 2026.
+  List<String> shown(WidgetTester tester) => [
+    for (final text in tester.widgetList<Text>(find.byType(Text)))
+      // Not the chart axes (₹50k, ₹0): their window moves with today's date.
+      if (text.data case final data?
+          when data.contains(RegExp(r'₹|%')) &&
+              !data.contains(RegExp(r'^-?₹([\d.]+[kL]|0)$|^\d+%$')))
+        data,
+  ];
+
+  /// Every amount on the four tabs, for November and then October 2026, then with
+  /// [openSavings] on the Accounts tab and in the savings account's entries.
   Future<Map<String, List<String>>> amountsOf(
     WidgetTester tester,
-    AppDatabase db,
-  ) async {
+    AppDatabase db, {
+    bool openSavings = false,
+  }) async {
     Future<void> settle() async {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -253,15 +551,24 @@ void main() {
           ),
         );
         await settle();
-        seen['$tab $month'] = [
-          for (final text in tester.widgetList<Text>(find.byType(Text)))
-            // Not the chart axes (₹50k, ₹0): their window moves with today's date.
-            if (text.data case final data?
-                when data.contains(RegExp(r'₹|%')) &&
-                    !data.contains(RegExp(r'^-?₹([\d.]+[kL]|0)$|^\d+%$')))
-              data,
-        ];
+        seen['$tab $month'] = shown(tester);
       }
+    }
+    if (!openSavings) return seen;
+    // Neither is about the month that was picked.
+    for (final (name, tap) in [
+      (
+        'Accounts',
+        find.descendant(
+          of: find.byType(PillNavBar),
+          matching: find.text('Accounts'),
+        ),
+      ),
+      ('Entries', find.text('Rainy day')),
+    ]) {
+      await tester.tap(tap);
+      await settle();
+      seen[name] = shown(tester);
     }
     return seen;
   }
@@ -321,6 +628,22 @@ void main() {
     });
   }
 
+  // The phone has schema 8.
+  for (final account in [1, 2]) {
+    testWidgets('from schema 8, account $account shows what it did', (
+      tester,
+    ) async {
+      final v8 = opened(_schema8);
+      addTearDown(v8.close);
+      await v8.setCurrentAccount(account);
+      final seen = await amountsOf(tester, v8, openSavings: true);
+      for (final MapEntry(key: tab, value: before)
+          in _phase16[account]!.entries) {
+        expect(seen[tab], before, reason: tab);
+      }
+    });
+  }
+
   test('schema 7 to 8 adds empty tables and changes no row', () async {
     final v7 = opened(_schema7);
     addTearDown(v7.close);
@@ -353,6 +676,48 @@ void main() {
       ),
     );
     expect(await v7.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+  });
+
+  test('schema 8 to 9 adds empty tables and changes no row', () async {
+    final v8 = opened(_schema8);
+    addTearDown(v8.close);
+    expect(await v8.holdingFigures(), isEmpty);
+    final counts = {
+      for (final table in v8.allTables)
+        table.actualTableName: (await v8.select(table).get()).length,
+    };
+    // As in the fixture's INSERT lines.
+    for (final MapEntry(key: name, value: count) in counts.entries) {
+      expect(
+        count,
+        'INSERT INTO "$name" '.allMatches(_schema8).length,
+        reason: name,
+      );
+    }
+    // The marked transfer still knows its message.
+    final marked = (await v8.select(v8.transfers).get()).last;
+    await v8.unmarkTransfer(marked);
+    expect((await v8.select(v8.transactions).get()).last.note, 'SAMPLE SELF');
+    // They take rows, with their links.
+    final id = await v8.addHolding(
+      name: 'Sample Index Fund',
+      kind: HoldingKind.fund,
+      code: null,
+      units: 1,
+      invested: 1,
+      price: 1,
+    );
+    await v8.saveTrade(
+      TradesCompanion.insert(
+        holdingId: id,
+        type: TradeType.buy,
+        unitsE4: 1,
+        amountPaise: 1,
+        occurredAt: DateTime(2030),
+        accountId: const Value(2),
+      ),
+    );
+    expect(await v8.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
   });
 
   group('schema 6 to 7: salary and limits go to', () {
@@ -432,7 +797,12 @@ void main() {
     expect(await empty.defaultAccountId(), account.id);
   });
 
-  for (final (version, sql) in [(5, _schema5), (6, _schema6), (7, _schema7)]) {
+  for (final (version, sql) in [
+    (5, _schema5),
+    (6, _schema6),
+    (7, _schema7),
+    (8, _schema8),
+  ]) {
     test(
       'a schema $version backup restores over accounts made since',
       () async {
@@ -468,19 +838,47 @@ void main() {
             occurredAt: DateTime(2026),
           ),
         );
+        final fund = await live.addHolding(
+          name: 'Sample Index Fund',
+          kind: HoldingKind.fund,
+          code: null,
+          units: 10000,
+          invested: 100,
+          price: 10000,
+        );
+        await live.saveTrade(
+          TradesCompanion.insert(
+            holdingId: fund,
+            type: TradeType.buy,
+            unitsE4: 10000,
+            amountPaise: 100,
+            occurredAt: DateTime(2030),
+            accountId: Value(savings),
+          ),
+        );
         final work = '${dir.path}/work.sqlite';
         final count = version == 5 ? 10 : 14;
         expect(await prepareRestore(backup, work, live.schemaVersion), count);
         await applyRestore(live, work);
         if (version == 5) await expectUpgraded(live);
-        expect(await live.watchCurrentAccountId().first, isNull);
+        expect(
+          await live.watchCurrentAccountId().first,
+          version == 8 ? 1 : isNull,
+        );
         expect((await live.watchSalaryAmounts().first).keys, [1]);
         expect(
           (await live.watchBudgetAmounts().first).keys,
-          version == 7 ? [1, 2] : [1],
+          version >= 7 ? [1, 2] : [1],
         );
-        expect(await live.select(live.transfers).get(), isEmpty);
-        expect(await live.select(live.balancePoints).get(), isEmpty);
+        expect(
+          await live.select(live.transfers).get(),
+          hasLength(version == 8 ? 2 : 0),
+        );
+        expect(
+          await live.select(live.balancePoints).get(),
+          hasLength(version == 8 ? 1 : 0),
+        );
+        expect(await live.holdingFigures(), isEmpty);
         expect(
           await live.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,

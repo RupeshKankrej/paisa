@@ -13,6 +13,7 @@ import '../../data/providers.dart';
 import '../expenses/entries.dart';
 import '../expenses/expenses_screen.dart';
 import '../expenses/transaction_sheet.dart';
+import '../investments/holding_entry_sheet.dart';
 import '../transfers/transfer_sheet.dart';
 
 /// Set balance (SPEC 5.21): a new starting point from now on.
@@ -212,6 +213,11 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen>
                 existing: t,
                 onDelete: delete,
               ),
+            ),
+            final Trade t => TradeTile(
+              t,
+              under: under,
+              onTap: () => openTradeSheet(context, ref, t, delete),
             ),
             _ => NeutralTile(
               emoji: '🏁',

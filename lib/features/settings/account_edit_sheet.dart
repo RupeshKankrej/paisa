@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/glass.dart';
+import '../../app/shell_widgets.dart';
 import '../../core/money.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
@@ -202,7 +203,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
                       'Keeps a running balance that never resets.',
                     ),
                   ])
-                    _KindTile(
+                    ChoiceTile(
                       label: kindLabel(kind),
                       detail: detail,
                       selected: kind == _kind,
@@ -312,6 +313,10 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
         transfersOf(
           ref.watch(everyTransferProvider).value ?? const [],
           account.id,
+        ).isNotEmpty ||
+        tradesOf(
+          ref.watch(everyTradeProvider).value ?? const [],
+          account.id,
         ).isNotEmpty;
     if (ref.watch(defaultAccountIdProvider).value == account.id) return null;
     final (label, action) = account.isArchived
@@ -339,48 +344,4 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
     await db.setAccountArchived(account.id, archived);
     return true;
   }
-}
-
-class _KindTile extends StatelessWidget {
-  const _KindTile({
-    required this.label,
-    required this.detail,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final String detail;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    child: Material(
-      color: context.palette.surfaceRaised,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.chip),
-        side: selected
-            ? BorderSide(color: context.palette.textPrimary, width: 2)
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 2,
-            children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text(detail, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }

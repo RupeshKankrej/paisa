@@ -100,7 +100,7 @@ class BudgetScreen extends ConsumerWidget {
             padding: const EdgeInsets.only(
               top: 12,
             ), // clear of the ring's stroke
-            child: TransferLine(month),
+            child: MovedLine(month),
           ),
         const SizedBox(height: 24),
         if (limits.isEmpty)
@@ -218,7 +218,7 @@ class _SalaryRing extends ConsumerWidget {
     final remaining = leftThisMonth(
       salary,
       spent,
-      ref.watch(transferTotalsProvider(month)),
+      ref.watch(movedTotalsProvider(month)),
     );
     final over = remaining != null && remaining < 0;
     final savings = account?.kind == AccountKind.savings;

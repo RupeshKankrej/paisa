@@ -1,4 +1,5 @@
 import 'budget.dart';
+import 'holdings.dart';
 import 'models.dart';
 
 /// An amount at a moment. As a move, money in is positive and money out
@@ -66,13 +67,16 @@ int? balanceOf(List<Dated> points, List<Dated> moves) =>
       : (at: last.at, stated: last.paise, computed: computed);
 }
 
-/// What transfers brought into an account and took out of it.
-typedef TransferTotals = ({int into, int out});
+/// What transfers or investments brought into an account and took out of it.
+typedef MovedTotals = ({int into, int out});
 
-/// Salary less spending, less transfers out, plus transfers in; null with no
-/// salary set.
-int? leftThisMonth(int? salary, int spent, TransferTotals transfers) =>
-    salary == null ? null : salary - spent - transfers.out + transfers.into;
+MovedTotals addMoved(MovedTotals a, MovedTotals b) =>
+    (into: a.into + b.into, out: a.out + b.out);
+
+/// Salary less spending, less what was [moved] out, plus what was moved in;
+/// null with no salary set.
+int? leftThisMonth(int? salary, int spent, MovedTotals moved) =>
+    salary == null ? null : salary - spent - moved.out + moved.into;
 
 /// One account on the Accounts tab: [paise] is a savings account's balance or
 /// what is left this month in a salary one, null where that is not known.
@@ -83,9 +87,11 @@ typedef AccountFigure = ({
   int? paise,
 });
 
-/// The combined total (SPEC 5.21), with each account it leaves out and why.
+/// The combined total (SPEC 5.21), with each account and holding it leaves out
+/// and why.
 class CombinedTotal {
-  CombinedTotal(Iterable<AccountFigure> accounts) {
+  CombinedTotal(Iterable<AccountFigure> accounts, {HoldingsSum? holdings})
+    : investments = holdings?.value {
     for (final a in accounts) {
       final paise = a.paise;
       if (a.isArchived) {
@@ -101,13 +107,20 @@ class CombinedTotal {
         left = (left ?? 0) + paise;
       }
     }
+    for (final name in holdings?.unpriced ?? const <String>[]) {
+      leftOut.add('$name (no price yet)');
+    }
   }
 
   /// Null when no account of that kind has a figure.
   int? savings;
   int? left;
+
+  /// Null when no holding has a price.
+  final int? investments;
   final leftOut = <String>[];
 
-  int? get total =>
-      savings == null && left == null ? null : sumPaise([?savings, ?left]);
+  int? get total => savings == null && left == null && investments == null
+      ? null
+      : sumPaise([?savings, ?left, ?investments]);
 }

@@ -50,7 +50,7 @@ void main() {
         salary: 10000,
         categories: const {},
         now: DateTime(2026, 10, 31),
-        transfers: (into: 500, out: 3000),
+        moved: (into: 500, out: 3000),
       ),
     ) as Map<String, dynamic>;
     expect(json['spent_paise'], 1000);

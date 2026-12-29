@@ -176,14 +176,51 @@ final transfersProvider = Provider.autoDispose.family<List<Transfer>, String>((
   );
 });
 
-/// What the current account's transfers moved in a month.
-final transferTotalsProvider = Provider.autoDispose
-    .family<TransferTotals, String>(
-      (ref, month) => transferTotals(
-        ref.watch(transfersProvider(month)),
-        ref.watch(currentAccountProvider)?.id,
-      ),
-    );
+/// Every account's purchases and sales of investments.
+final everyTradeProvider = StreamProvider<List<Trade>>(
+  (ref) => ref.watch(databaseProvider).watchTrades(),
+);
+
+/// The ones the current account paid for, or was paid for, in a month.
+final tradesProvider = Provider.autoDispose.family<List<Trade>, String>((
+  ref,
+  month,
+) {
+  final id = ref.watch(currentAccountProvider.select((a) => a?.id));
+  final all = ref.watch(everyTradeProvider).value ?? const [];
+  return tradesIn(
+    tradesOf(all, id),
+    Period.forMonthKey(month, ref.watch(salaryDayProvider).value),
+  );
+});
+
+/// What transfers and investments moved in and out of the current account in a
+/// month.
+final movedTotalsProvider = Provider.autoDispose.family<MovedTotals, String>(
+  (ref, month) => movedTotals(
+    ref.watch(transfersProvider(month)),
+    ref.watch(tradesProvider(month)),
+    ref.watch(currentAccountProvider)?.id,
+  ),
+);
+
+final _everyHoldingProvider = StreamProvider<List<Holding>>(
+  (ref) => ref.watch(databaseProvider).watchHoldings(),
+);
+
+final _everyPriceProvider = StreamProvider<List<HoldingPrice>>(
+  (ref) => ref.watch(databaseProvider).watchHoldingPrices(),
+);
+
+/// Every holding with its figures, null until loaded. For the Accounts tab
+/// only: no other tab shows what investments are worth (SPEC 5.22).
+final holdingsProvider = Provider<List<HoldingFigures>?>((ref) {
+  final holdings = ref.watch(_everyHoldingProvider).value;
+  final trades = ref.watch(everyTradeProvider).value;
+  final prices = ref.watch(_everyPriceProvider).value;
+  if (holdings == null || trades == null || prices == null) return null;
+  return [for (final h in holdings) HoldingFigures(h, trades, prices)];
+});
 
 /// An account's history and balance, null until loaded.
 final ledgerProvider = Provider.autoDispose.family<Ledger?, int>((ref, id) {
@@ -194,11 +231,16 @@ final ledgerProvider = Provider.autoDispose.family<Ledger?, int>((ref, id) {
       .firstOrNull;
   final rows = ref.watch(everyAccountProvider).value;
   final transfers = ref.watch(everyTransferProvider).value;
+  final trades = ref.watch(everyTradeProvider).value;
   final points = ref.watch(_everyBalancePointProvider).value;
-  if (account == null || rows == null || transfers == null || points == null) {
+  if (account == null ||
+      rows == null ||
+      transfers == null ||
+      trades == null ||
+      points == null) {
     return null;
   }
-  return Ledger(account, rows, transfers, points);
+  return Ledger(account, rows, transfers, trades, points);
 });
 
 final salaryDayProvider = StreamProvider<int?>(
@@ -289,6 +331,7 @@ final widgetSummaryProvider = Provider<String?>((ref) {
   final rows = ref.watch(everyAccountMonthProvider(month)).value;
   final salaries = ref.watch(everySalaryProvider).value;
   final transfers = ref.watch(everyTransferProvider).value;
+  final trades = ref.watch(everyTradeProvider).value;
   final categories = ref.watch(categoriesProvider).value;
   final defaultId = ref.watch(defaultAccountIdProvider).value;
   final account = ref
@@ -299,6 +342,7 @@ final widgetSummaryProvider = Provider<String?>((ref) {
   if (rows == null ||
       salaries == null ||
       transfers == null ||
+      trades == null ||
       categories == null ||
       account == null) {
     return null;
@@ -327,7 +371,11 @@ final widgetSummaryProvider = Provider<String?>((ref) {
         (id: c.id, name: c.name, emoji: c.emoji),
     ],
     salary: resolveAmount(salaryOf(account, salaries), month),
-    transfers: transferTotals(transfersIn(transfers, period), account.id),
+    moved: movedTotals(
+      transfersIn(transfers, period),
+      tradesIn(trades, period),
+      account.id,
+    ),
     categories: {
       for (final c in categories) c.id: (name: c.name, color: c.color),
     },

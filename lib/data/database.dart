@@ -6,6 +6,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import '../core/period.dart';
 import '../domain/accounts.dart';
 import '../domain/categories.dart';
+import '../domain/holdings.dart';
 import '../domain/models.dart';
 import '../domain/parser/parser.dart';
 
@@ -75,19 +76,76 @@ class Transfers extends Table {
   TextColumn get toMessage => text().nullable()();
 }
 
+/// A stock or mutual fund (SPEC 5.22). Its units, cost and value are worked out
+/// from its trades and prices and never stored.
+class Holdings extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  TextColumn get kind => textEnum<HoldingKind>()();
+  TextColumn get code => text().nullable()(); // for Phase 18's prices
+}
+
+/// A holding's starting units, purchases and sales. Apart from transactions,
+/// as transfers are, so that none counts as spending or income.
+class Trades extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get holdingId => integer().references(Holdings, #id)();
+  TextColumn get type => textEnum<TradeType>()();
+  IntColumn get unitsE4 => integer()(); // ten-thousandths of a unit
+  IntColumn get amountPaise => integer()();
+  DateTimeColumn get occurredAt => dateTime()();
+  // The account that paid, or was paid; null when none in Paisa was.
+  IntColumn get accountId => integer().nullable().references(Accounts, #id)();
+  // The transaction row it was marked from, as JSON, to put it back.
+  TextColumn get message => text().nullable()();
+}
+
+class HoldingPrices extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get holdingId => integer().references(Holdings, #id)();
+  DateTimeColumn get at => dateTime()();
+  IntColumn get priceE4 => integer()(); // ten-thousandths of a rupee
+}
+
+TransactionRow? _heldRow(String? json) => json == null
+    ? null
+    : TransactionRow.fromJson(jsonDecode(json) as Map<String, dynamic>);
+
+extension TradeRow on Trade {
+  TransactionRow? get row => _heldRow(message);
+
+  /// What it adds to its account.
+  int get effect => type == TradeType.sell ? amountPaise : -amountPaise;
+
+  TradeEntry get entry =>
+      (type: type, at: occurredAt, units: unitsE4, paise: amountPaise);
+}
+
+/// Thrown with a message fit to show when a change would leave a holding with
+/// more units sold than were held.
+class HoldingException implements Exception {
+  const HoldingException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Everything of a deleted holding, to put it back.
+typedef DeletedHolding = ({
+  Holding holding,
+  List<Trade> trades,
+  List<HoldingPrice> prices,
+});
+
 extension RowEffect on TransactionRow {
   /// What it adds to its account's balance.
   int get effect => type == TransactionType.credit ? amountPaise : -amountPaise;
 }
 
 extension TransferRows on Transfer {
-  static TransactionRow? _row(String? json) => json == null
-      ? null
-      : TransactionRow.fromJson(jsonDecode(json) as Map<String, dynamic>);
-
   /// The rows this transfer was marked from, by side.
-  TransactionRow? get fromRow => _row(fromMessage);
-  TransactionRow? get toRow => _row(toMessage);
+  TransactionRow? get fromRow => _heldRow(fromMessage);
+  TransactionRow? get toRow => _heldRow(toMessage);
 
   /// What it adds to [account], which is one of its two.
   int effectOn(int account) =>
@@ -98,7 +156,11 @@ extension TransferRows on Transfer {
 /// or the matching row of the other account.
 typedef TransferMatch = ({Transfer? transfer, TransactionRow? row});
 
-/// How far apart a transfer's two messages can be.
+/// Money that left is a purchase, and money that came in a sale.
+TradeType tradeTypeOf(TransactionRow row) =>
+    row.type == TransactionType.debit ? TradeType.buy : TradeType.sell;
+
+/// How far apart a transfer's two messages can be, or a trade and its message.
 const _transferWindow = Duration(days: 2);
 
 // COALESCE because SQLite treats NULLs as distinct: allows one default row only.
@@ -165,6 +227,9 @@ class IngestLog extends Table {
     Transactions,
     BalancePoints,
     Transfers,
+    Holdings,
+    Trades,
+    HoldingPrices,
     IngestLog,
     Settings,
   ],
@@ -174,7 +239,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -238,6 +303,11 @@ class AppDatabase extends _$AppDatabase {
       if (from < 8) {
         await m.createTable(balancePoints);
         await m.createTable(transfers);
+      }
+      if (from < 9) {
+        await m.createTable(holdings);
+        await m.createTable(trades);
+        await m.createTable(holdingPrices);
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -448,9 +518,11 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> restoreTransfer(Transfer row) => into(transfers).insert(row);
 
-  /// Every row now held by a transfer instead of the transactions table.
-  Future<List<TransactionRow>> transferRows() async => [
+  /// Every row now held by a transfer or a trade instead of the transactions
+  /// table.
+  Future<List<TransactionRow>> heldRows() async => [
     for (final t in await select(transfers).get()) ...[?t.fromRow, ?t.toRow],
+    for (final t in await select(trades).get()) ?t.row,
   ];
 
   // Refs settle it when both messages have one.
@@ -576,25 +648,235 @@ class AppDatabase extends _$AppDatabase {
   /// side has now, and removes the transfer.
   Future<void> unmarkTransfer(Transfer transfer) => transaction(() async {
     await deleteTransfer(transfer.id);
+    await _putBack(transfer.fromRow, transfer.fromAccount);
+    await _putBack(transfer.toRow, transfer.toAccount);
+  });
+
+  Future<void> _putBack(TransactionRow? row, int account) async {
+    if (row == null) return;
     final known = {for (final c in await select(categories).get()) c.id};
-    for (final (row, account) in [
-      (transfer.fromRow, transfer.fromAccount),
-      (transfer.toRow, transfer.toAccount),
-    ]) {
-      if (row == null) continue;
-      await into(transactions).insert(
-        row
-            .toCompanion(false)
-            .copyWith(
-              // Its old id may belong to another row after a restore.
-              id: const Value.absent(),
-              accountId: Value(account),
-              categoryId: known.contains(row.categoryId)
-                  ? null
-                  : const Value(null),
-            ),
+    await into(transactions).insert(
+      row
+          .toCompanion(false)
+          .copyWith(
+            // Its old id may belong to another row after a restore.
+            id: const Value.absent(),
+            accountId: Value(account),
+            categoryId: known.contains(row.categoryId)
+                ? null
+                : const Value(null),
+          ),
+    );
+  }
+
+  /// In the order they were added.
+  Stream<List<Holding>> watchHoldings() => (select(
+    holdings,
+  )..orderBy([(h) => OrderingTerm(expression: h.id)])).watch();
+
+  Stream<List<Trade>> watchTrades() => (select(
+    trades,
+  )..orderBy([(t) => OrderingTerm(expression: t.id)])).watch();
+
+  /// The newest first.
+  Stream<List<HoldingPrice>> watchHoldingPrices() =>
+      (select(holdingPrices)..orderBy([
+            (p) => OrderingTerm.desc(p.at),
+            (p) => OrderingTerm.desc(p.id),
+          ]))
+          .watch();
+
+  /// Adds a holding with what is held now, if anything, and today's price if it
+  /// is known.
+  Future<int> addHolding({
+    required String name,
+    required HoldingKind kind,
+    required String? code,
+    int units = 0,
+    int invested = 0,
+    int? price,
+  }) => transaction(() async {
+    final id = await into(holdings).insert(
+      HoldingsCompanion.insert(
+        name: name.trim(),
+        kind: kind,
+        code: Value(code),
+      ),
+    );
+    final now = DateTime.now();
+    if (units > 0) {
+      await saveTrade(
+        TradesCompanion.insert(
+          holdingId: id,
+          type: TradeType.opening,
+          unitsE4: units,
+          amountPaise: invested,
+          occurredAt: now,
+        ),
       );
     }
+    if (price != null) await savePrice(id, price, now);
+    return id;
+  });
+
+  Future<void> updateHolding(
+    int id, {
+    required String name,
+    required HoldingKind kind,
+    required String? code,
+  }) => (update(holdings)..where((h) => h.id.equals(id))).write(
+    HoldingsCompanion(
+      name: Value(name.trim()),
+      kind: Value(kind),
+      code: Value(code),
+    ),
+  );
+
+  /// With its trades, which also leaves the accounts that paid for them, and
+  /// its prices.
+  Future<DeletedHolding> deleteHolding(int id) => transaction(() async {
+    final gone = (
+      holding: await (select(
+        holdings,
+      )..where((h) => h.id.equals(id))).getSingle(),
+      trades: await (select(
+        trades,
+      )..where((t) => t.holdingId.equals(id))).get(),
+      prices: await (select(
+        holdingPrices,
+      )..where((p) => p.holdingId.equals(id))).get(),
+    );
+    await (delete(trades)..where((t) => t.holdingId.equals(id))).go();
+    await (delete(holdingPrices)..where((p) => p.holdingId.equals(id))).go();
+    await (delete(holdings)..where((h) => h.id.equals(id))).go();
+    return gone;
+  });
+
+  Future<void> restoreHolding(DeletedHolding gone) => transaction(() async {
+    await into(holdings).insert(gone.holding);
+    await batch((b) {
+      b.insertAll(trades, gone.trades);
+      b.insertAll(holdingPrices, gone.prices);
+    });
+  });
+
+  /// Runs [change], and takes it back with a [HoldingException] when it leaves
+  /// the holding's entries impossible.
+  Future<void> _keepingUnits(int holding, Future<void> Function() change) =>
+      transaction(() async {
+        await change();
+        final all =
+            await (select(trades)
+                  ..where((t) => t.holdingId.equals(holding))
+                  ..orderBy([(t) => OrderingTerm(expression: t.id)]))
+                .get();
+        final problem = Position(all.map((t) => t.entry)).problem;
+        if (problem != null) throw HoldingException(problem);
+      });
+
+  /// Adds a trade, or changes [existing].
+  Future<void> saveTrade(TradesCompanion row, {Trade? existing}) =>
+      _keepingUnits(
+        existing?.holdingId ?? row.holdingId.value,
+        () => existing == null
+            ? into(trades).insert(row)
+            : (update(
+                trades,
+              )..where((t) => t.id.equals(existing.id))).write(row),
+      );
+
+  /// With the message it was marked from.
+  Future<void> deleteTrade(Trade trade) => _keepingUnits(
+    trade.holdingId,
+    () => (delete(trades)..where((t) => t.id.equals(trade.id))).go(),
+  );
+
+  Future<void> restoreTrade(Trade trade) =>
+      _keepingUnits(trade.holdingId, () => into(trades).insert(trade));
+
+  /// Adds a price, or changes [existing].
+  Future<void> savePrice(
+    int holding,
+    int price,
+    DateTime at, {
+    HoldingPrice? existing,
+  }) {
+    final row = HoldingPricesCompanion(
+      holdingId: Value(holding),
+      at: Value(at),
+      priceE4: Value(price),
+    );
+    return existing == null
+        ? into(holdingPrices).insert(row)
+        : (update(
+            holdingPrices,
+          )..where((p) => p.id.equals(existing.id))).write(row);
+  }
+
+  Future<void> deletePrice(int id) =>
+      (delete(holdingPrices)..where((p) => p.id.equals(id))).go();
+
+  Future<void> restorePrice(HoldingPrice price) =>
+      into(holdingPrices).insert(price);
+
+  /// The purchase or sale typed in by hand that [row] is the message for: the
+  /// same amount and account, or none named, within two days.
+  Future<Trade?> tradeMatch(TransactionRow row, int holding) async {
+    final found =
+        await (select(trades)..where(
+              (t) =>
+                  t.holdingId.equals(holding) &
+                  t.type.equalsValue(tradeTypeOf(row)) &
+                  t.amountPaise.equals(row.amountPaise) &
+                  t.message.isNull() &
+                  (t.accountId.isNull() |
+                      t.accountId.equalsNullable(row.accountId)),
+            ))
+            .get();
+    final near = [
+      for (final t in found)
+        if (_gap(t.occurredAt, row.occurredAt) <= _transferWindow) t,
+    ];
+    near.sort(
+      (a, b) => _gap(
+        a.occurredAt,
+        row.occurredAt,
+      ).compareTo(_gap(b.occurredAt, row.occurredAt)),
+    );
+    return near.firstOrNull;
+  }
+
+  /// Turns [row] into a purchase of [holding], or a sale for money that came
+  /// in. It joins [match] when given, which already has its units. The row
+  /// leaves the transactions and [unmarkTrade] brings it back.
+  Future<void> markAsTrade(
+    TransactionRow row,
+    int holding, {
+    int units = 0,
+    Trade? match,
+  }) => transaction(() async {
+    await deleteTransaction(row.id);
+    final message = Value(jsonEncode(row.toJson()));
+    await saveTrade(
+      match != null
+          ? TradesCompanion(accountId: Value(row.accountId), message: message)
+          : TradesCompanion.insert(
+              holdingId: holding,
+              type: tradeTypeOf(row),
+              unitsE4: units,
+              amountPaise: row.amountPaise,
+              occurredAt: row.occurredAt,
+              accountId: Value(row.accountId),
+              message: message,
+            ),
+      existing: match,
+    );
+  });
+
+  /// Puts back the row [trade] was marked from and removes the trade.
+  Future<void> unmarkTrade(Trade trade) => transaction(() async {
+    await deleteTrade(trade);
+    await _putBack(trade.row, trade.accountId!);
   });
 
   /// Null means calendar months (SPEC 5.11).
@@ -862,7 +1144,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setDefaultAccount(int id) =>
       setSetting(_defaultAccountKey, '$id');
 
-  /// Transactions and transfers.
+  /// Transactions, transfers, and purchases and sales of investments.
   Future<int> countAccountEntries(int id) async =>
       await transactions
           .count(where: (t) => t.accountId.equals(id))
@@ -871,7 +1153,8 @@ class AppDatabase extends _$AppDatabase {
           .count(
             where: (t) => t.fromAccount.equals(id) | t.toAccount.equals(id),
           )
-          .getSingle();
+          .getSingle() +
+      await trades.count(where: (t) => t.accountId.equals(id)).getSingle();
 
   /// The default account cannot be archived or deleted (SPEC 5.20).
   Future<void> setAccountArchived(int id, bool archived) =>
@@ -882,7 +1165,7 @@ class AppDatabase extends _$AppDatabase {
         );
       });
 
-  /// Only for an account with no transactions or transfers; the foreign keys
+  /// Only for an account with no transactions, transfers or trades; the foreign keys
   /// refuse others. Its salary, limits and balance points go with it.
   Future<void> deleteAccount(int id) => transaction(() async {
     await _putAway(id);

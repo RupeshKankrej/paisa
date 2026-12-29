@@ -15,6 +15,7 @@ import '../../data/providers.dart';
 import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
+import '../investments/holding_entry_sheet.dart';
 import '../settings/account_picker.dart';
 import '../transfers/transfer_sheet.dart';
 import '../../app/glass.dart';
@@ -291,8 +292,50 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     widget.onDelete!();
   }
 
-  Future<void> _markAsTransfer() async {
-    final marked = await showMarkTransferSheet(context, widget.existing!);
+  /// A bank message can be money that was moved or invested, not spent.
+  Future<void> _mark({required bool canTransfer}) async {
+    final mark = !canTransfer
+        ? showMarkInvestmentSheet
+        : await showAppSheet<
+            Future<bool> Function(BuildContext, TransactionRow)
+          >(
+            context,
+            useSafeArea: true,
+            builder: (sheet) => SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  children: [
+                    for (final (icon, label, detail, action) in [
+                      (
+                        Icons.sync_alt,
+                        'Mark as transfer',
+                        'Between two of your accounts',
+                        showMarkTransferSheet,
+                      ),
+                      (
+                        Icons.show_chart,
+                        'Mark as investment',
+                        'A stock or fund you bought or sold',
+                        showMarkInvestmentSheet,
+                      ),
+                    ])
+                      ListTile(
+                        leading: Icon(icon),
+                        title: Text(label),
+                        subtitle: Text(
+                          detail,
+                          style: Theme.of(sheet).textTheme.bodySmall,
+                        ),
+                        onTap: () => Navigator.of(sheet).pop(action),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+    if (mark == null || !mounted) return;
+    final marked = await mark(context, widget.existing!);
     if (marked && mounted) Navigator.of(context).pop();
   }
 
@@ -350,9 +393,10 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         if (!a.isArchived || a.id == accountId) a,
     ];
     final account = accounts.where((a) => a.id == accountId).firstOrNull;
-    // Of a bank message, with another account for the money to be in.
-    final canMark =
-        existing?.rawText != null &&
+    final canMark = existing?.rawText != null; // only a bank message
+    // With another account for the money to be in.
+    final canTransfer =
+        canMark &&
         accounts.any((a) => a.id != existing!.accountId && !a.isArchived);
     final date = Period.shortDate(_date);
     final hero = Column(
@@ -474,13 +518,21 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                       child: Center(
                         child: canMark
                             ? TextButton.icon(
-                                icon: const Icon(Icons.sync_alt, size: 18),
-                                label: const Text(
-                                  'Mark as transfer',
+                                icon: Icon(
+                                  canTransfer
+                                      ? Icons.sync_alt
+                                      : Icons.show_chart,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  canTransfer
+                                      ? 'Mark as…'
+                                      : 'Mark as investment',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                onPressed: _markAsTransfer,
+                                onPressed: () =>
+                                    _mark(canTransfer: canTransfer),
                               )
                             : null,
                       ),

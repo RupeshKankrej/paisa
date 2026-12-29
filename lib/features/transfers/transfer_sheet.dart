@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/amount_keypad.dart';
 import '../../app/glass.dart';
+import '../../app/keypad_sheet.dart';
 import '../../app/shell_widgets.dart';
 import '../../core/money.dart';
 import '../../core/period.dart';
@@ -160,13 +159,6 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
       for (final a in ref.watch(accountsProvider).value ?? const <Account>[])
         if (!a.isArchived || a.id == _from || a.id == _to) a,
     ];
-    final small = MediaQuery.sizeOf(context).height < 700; // iPhone SE
-    // The keyboard only comes for the note. It slides over the keypad, and
-    // whatever it covers above that is given back to the scroll view.
-    final keyboard =
-        MediaQuery.viewInsetsOf(context).bottom -
-        MediaQuery.viewPaddingOf(context).bottom -
-        (small ? AmountKeypad.compactHeight : AmountKeypad.height);
     Widget side(String label, int id, {required bool from}) {
       final account = accounts.where((a) => a.id == id).firstOrNull;
       return ListTile(
@@ -184,154 +176,79 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
 
     final date = Period.shortDate(_date);
     final title = widget.existing == null ? 'Transfer' : 'Edit transfer';
-    return FractionallySizedBox(
-      heightFactor: 0.97, // leaves a sliver of scrim to tap away on
-      child: SafeArea(
-        top: false,
-        maintainBottomViewPadding: true,
-        minimum: const EdgeInsets.only(bottom: 16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 8,
-            children: [
-              Row(
-                spacing: 8,
-                children: [
-                  _RoundIcon(
-                    Icons.close,
-                    'Close',
-                    () => Navigator.of(context).pop(),
-                  ),
-                  Expanded(
-                    child: Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  if (widget.onDelete == null)
-                    const SizedBox(width: 48) // balances the close button
-                  else
-                    _RoundIcon(Icons.delete_outline, 'Delete', () {
-                      Navigator.of(context).pop();
-                      widget.onDelete!();
-                    }),
-                ],
+    return KeypadSheet(
+      title: title,
+      onDelete: widget.onDelete,
+      onKey: (key) => _setAmount(Money.keypadPress(_amount, key)),
+      onSubmit: _save,
+      children: [
+        KeypadAmount(_amount, onChanged: _setAmount),
+        if (_error case final error?)
+          Text(
+            error,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: context.palette.debit),
+          ),
+        GroupedCard(
+          margin: EdgeInsets.zero,
+          children: [
+            side('From', _from, from: true),
+            side('To', _to, from: false),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            ActionChip(
+              avatar: const Icon(Icons.calendar_today_outlined, size: 18),
+              label: Text(
+                _date.year == DateTime.now().year
+                    ? date
+                    : '$date ${_date.year}',
               ),
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 12,
-                    children: [
-                      KeypadAmount(_amount, onChanged: _setAmount),
-                      if (_error case final error?)
-                        Text(
-                          error,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: context.palette.debit),
-                        ),
-                      GroupedCard(
-                        margin: EdgeInsets.zero,
-                        children: [
-                          side('From', _from, from: true),
-                          side('To', _to, from: false),
-                        ],
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          ActionChip(
-                            avatar: const Icon(
-                              Icons.calendar_today_outlined,
-                              size: 18,
-                            ),
-                            label: Text(
-                              _date.year == DateTime.now().year
-                                  ? date
-                                  : '$date ${_date.year}',
-                            ),
-                            onPressed: _pickDate,
-                          ),
-                          ActionChip(
-                            avatar: const Icon(Icons.swap_vert, size: 18),
-                            label: const Text('Swap'),
-                            onPressed: _swap,
-                          ),
-                          if (_messages.isNotEmpty)
-                            ActionChip(
-                              avatar: const Icon(Icons.sms_outlined, size: 18),
-                              label: const Text('from SMS'),
-                              onPressed: () => setState(
-                                () => _showMessages = !_showMessages,
-                              ),
-                            ),
-                          if (_marked)
-                            ActionChip(
-                              avatar: const Icon(Icons.undo, size: 18),
-                              label: const Text('Not a transfer'),
-                              onPressed: _unmark,
-                            ),
-                        ],
-                      ),
-                      if (_showMessages)
-                        SelectableText(
-                          _messages.join('\n\n'),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      TextField(
-                        key: const Key('transfer-note'),
-                        controller: _note,
-                        textCapitalization: TextCapitalization.sentences,
-                        decoration: InputDecoration(
-                          hintText: 'Note (optional)',
-                          filled: true,
-                          fillColor: context.palette.surface,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(AppRadii.chip),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              onPressed: _pickDate,
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.swap_vert, size: 18),
+              label: const Text('Swap'),
+              onPressed: _swap,
+            ),
+            if (_messages.isNotEmpty)
+              ActionChip(
+                avatar: const Icon(Icons.sms_outlined, size: 18),
+                label: const Text('from SMS'),
+                onPressed: () => setState(() => _showMessages = !_showMessages),
               ),
-              Padding(
-                padding: EdgeInsets.only(bottom: math.max(0, keyboard)),
-                child: AmountKeypad(
-                  compact: small,
-                  onKey: (key) => _setAmount(Money.keypadPress(_amount, key)),
-                  onSubmit: _save,
-                ),
+            if (_marked)
+              ActionChip(
+                avatar: const Icon(Icons.undo, size: 18),
+                label: const Text('Not a transfer'),
+                onPressed: _unmark,
               ),
-            ],
+          ],
+        ),
+        if (_showMessages)
+          SelectableText(
+            _messages.join('\n\n'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        TextField(
+          key: const Key('transfer-note'),
+          controller: _note,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            hintText: 'Note (optional)',
+            filled: true,
+            fillColor: context.palette.surface,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadii.chip),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
-}
-
-class _RoundIcon extends StatelessWidget {
-  const _RoundIcon(this.icon, this.tooltip, this.onPressed);
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: tooltip,
-    style: IconButton.styleFrom(backgroundColor: context.palette.surface),
-    icon: Icon(icon, color: context.palette.textSecondary),
-    onPressed: onPressed,
-  );
 }
 
 /// Turns a bank message's row into a transfer. True when it did.

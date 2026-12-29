@@ -14,6 +14,7 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../../domain/row_title.dart';
 import '../budgets/category_picker.dart';
+import '../investments/holding_entry_sheet.dart';
 import '../transfers/transfer_sheet.dart';
 import 'day_bar_chart.dart';
 import 'entries.dart';
@@ -102,10 +103,14 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
         if (filterMatches(categoryFilter, r.categoryId)) r,
     ];
     final rows = narrowed(transactions.value ?? const []);
-    // Transfers have no type or category, so any filter hides them.
-    final transfers = selected == ExpenseFilter.all && categoryFilter == null
-        ? ref.watch(transfersProvider(month))
-        : const <Transfer>[];
+    // Transfers and investments have no type or category, so any filter hides
+    // them.
+    final moves = selected == ExpenseFilter.all && categoryFilter == null
+        ? <Object>[
+            ...ref.watch(transfersProvider(month)),
+            ...ref.watch(tradesProvider(month)),
+          ]
+        : const <Object>[];
     // Its own messenger, because the tab shell's outer Scaffold would otherwise
     // show the snackbar over this Scaffold's FAB instead of lifting it.
     return ScaffoldMessenger(
@@ -209,7 +214,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
                 ),
               ],
               data: (rows) =>
-                  _list(narrowed(rows), transfers, categories, selected),
+                  _list(narrowed(rows), moves, categories, selected),
             ),
           ],
         ),
@@ -219,17 +224,18 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
 
   List<Widget> _list(
     List<TransactionRow> rows,
-    List<Transfer> transfers,
+    List<Object> moves,
     Map<int, Category> categories,
     ExpenseFilter filter,
   ) {
     DateTime at(Object entry) => switch (entry) {
       final TransactionRow r => r.occurredAt,
+      final Trade t => t.occurredAt,
       _ => (entry as Transfer).occurredAt,
     };
     final visible = <Object>[
       ...rows.where((r) => filter.matches(r.type, r.categoryId)),
-      ...transfers,
+      ...moves,
     ].where((e) => !isDismissed(e)).toList();
     if (visible.isEmpty) {
       return const [
@@ -239,7 +245,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
         ),
       ];
     }
-    if (transfers.isNotEmpty) {
+    if (moves.isNotEmpty) {
       // Rows come sorted; mergeSort keeps their order where times are equal.
       mergeSort(visible, compare: (a, b) => at(b).compareTo(at(a)));
     }
@@ -259,6 +265,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
             r,
             delete,
           ),
+          final Trade t => openTradeSheet(context, ref, t, delete),
           _ => openTransferSheet(
             context,
             ref,
@@ -276,6 +283,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
               onTap: open,
               onLongPress: open,
             ),
+            final Trade t => TradeTile(t, onTap: open),
             _ => TransferTile(
               entry as Transfer,
               account: account!,
@@ -339,7 +347,7 @@ String dayLabel(DateTime day) =>
     '${_weekdays[day.weekday - 1]}, ${Period.shortDate(day)}';
 
 /// A day's spend, or its income with a plus when nothing was spent. Blank for a
-/// day with only transfers.
+/// day with only transfers or investments.
 String dayTotal(List<TransactionRow> rows) {
   if (rows.isEmpty) return '';
   final spent = sumPaise(spendOf(rows).values);

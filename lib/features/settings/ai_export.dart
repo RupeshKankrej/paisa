@@ -35,10 +35,16 @@ Ask me anything you need to know before drawing a conclusion you are unsure of.
 - Transfers between my own accounts are listed on their own. They are neither
   spending nor income, but one out of a salary account does lower what is left of
   that month's salary.
+- Investments are listed on their own, with units and prices I typed in. Buying
+  and selling them is neither spending nor income either, but a purchase from a
+  salary account lowers what is left of that month's salary. They are here to
+  complete the picture; I am not asking for investment advice.
 ''';
 
 String _rupees(int paise) =>
     '${paise < 0 ? '-' : ''}${Money.keypadText(paise.abs())}';
+
+String _plain(String figure) => figure.replaceAll(RegExp('[₹,]'), '');
 
 /// Everything an AI needs to analyse the finances, as one Markdown file to paste
 /// or attach. Raw message text, ref and account numbers add nothing to an
@@ -174,6 +180,54 @@ String aiReport(WorkbookData data, DateTime now) {
       );
     }
     out.writeln('```');
+  }
+
+  if (data.holdings.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('## Investments')
+      ..writeln()
+      ..writeln(
+        '| Holding | Kind | Units | Invested | Price | Price date | Value '
+        '| Gain or loss |',
+      )
+      ..writeln('| --- | --- | --- | --- | --- | --- | --- | --- |');
+    for (final h in data.holdings) {
+      final (price, value, gain) = (h.price, h.value, h.gain);
+      out.writeln(
+        '| ${_cell(h.holding.name)} '
+        '| ${h.holding.kind == HoldingKind.fund ? 'mutual fund' : 'stock'} '
+        '| ${_plain(Money.units(h.position.units))} '
+        '| ${_rupees(h.position.invested)} '
+        '| ${price == null ? 'not set' : _plain(Money.price(price.priceE4))} '
+        '| ${price == null ? '' : _date(price.at)} '
+        '| ${value == null ? 'not known' : _rupees(value)} '
+        '| ${gain == null ? 'not known' : _rupees(gain)} |',
+      );
+    }
+    final trades = [
+      for (final h in data.holdings)
+        for (final t in h.trades) (name: h.holding.name, trade: t),
+    ]..sort((a, b) => a.trade.occurredAt.compareTo(b.trade.occurredAt));
+    if (trades.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('```csv')
+        ..writeln('date,entry,holding,units,amount,account');
+      for (final (:name, trade: t) in trades) {
+        out.writeln(
+          [
+            _date(t.occurredAt),
+            tradeLabels[t.type]!.toLowerCase(),
+            name,
+            _plain(Money.units(t.unitsE4)),
+            _rupees(t.amountPaise),
+            accounts[t.accountId] ?? '',
+          ].map(csvField).join(','),
+        );
+      }
+      out.writeln('```');
+    }
   }
   return out.toString();
 }

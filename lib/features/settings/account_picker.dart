@@ -9,11 +9,16 @@ import '../../data/providers.dart';
 import '../../domain/accounts.dart';
 import '../budgets/category_picker.dart';
 
-/// One tap picks. Returns the account's id, or null when dismissed.
+/// What [showAccountPicker] returns for its [none] row; ids start at 1.
+const noAccount = 0;
+
+/// One tap picks. Returns the account's id, or null when dismissed. [none] adds
+/// a first row that picks no account.
 Future<int?> showAccountPicker(
   BuildContext context, {
   required List<Account> accounts,
   required int? selected,
+  String? none,
 }) => showAppSheet<int>(
   context,
   useSafeArea: true,
@@ -23,6 +28,15 @@ Future<int?> showAccountPicker(
         padding: const EdgeInsets.only(bottom: 16),
         child: Column(
           children: [
+            if (none != null)
+              ListTile(
+                leading: const RingAvatar('🚫', null),
+                title: Text(none),
+                trailing: selected == null
+                    ? const Icon(Icons.check, semanticLabel: 'Selected')
+                    : null,
+                onTap: () => Navigator.of(sheet).pop(noAccount),
+              ),
             for (final a in accounts)
               ListTile(
                 leading: RingAvatar(a.emoji, a.color),

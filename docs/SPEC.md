@@ -97,9 +97,12 @@ paisa/
 | `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
 | `balance_points` | id, account\_id, at, amount\_paise | Phase 16 (5.21). What an account held at a moment; balances are computed from these, never stored |
 | `transfers` | id, from\_account, to\_account, amount\_paise, occurred\_at, note, from\_message, to\_message | Phase 16 (5.21). Never in `transactions`, so no total picks them up. The two message columns hold the transaction rows a transfer was marked from, as JSON, to put them back |
+| `holdings` | id, name, kind (fund/stock), code (nullable) | Phase 17 (5.22). Units, cost and value are computed, never stored. The code is for Phase 18 |
+| `trades` | id, holding\_id, type (opening/buy/sell), units\_e4, amount\_paise, occurred\_at, account\_id (nullable), message | Phase 17 (5.22). Never in `transactions`. `account_id` is the account that paid or was paid; `message` holds the transaction row it was marked from, as JSON |
+| `holding_prices` | id, holding\_id, at, price\_e4 | Phase 17 (5.22). Every price that was set, with its date |
 | `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed) | Dedup store: fingerprint = SHA-256 of normalised raw text; also keeps `ref_no` when present |
 
-`month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise. A credit from the tracked account is **income**; a debit is an **expense**. A transfer between own accounts is neither (5.21).
+`month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise; units and unit prices are integers in ten-thousandths (`_e4`). A credit from the tracked account is **income**; a debit is an **expense**. A transfer between own accounts is neither (5.21), nor is buying or selling an investment (5.22).
 
 ### 3.3 Shared files in the App Group
 
@@ -107,7 +110,7 @@ paisa/
 | --- | --- | --- | --- |
 | `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense |
 | `categories.json` | Flutter app | `AddExpenseIntent` | `[{"id": 3, "name": "Food", "emoji": "🍔", "type": "expense"}, …]` in the user's sort order, archived ones left out; rewritten whenever categories change and on every launch |
-| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "transfers_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account. Remaining counts transfers (5.21); `transfers_paise` is their net, negative when more went out |
+| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "transfers_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account. Remaining counts transfers (5.21) and investments bought or sold with the account (5.22); `transfers_paise` is the net of both, negative when more went out. What investments are worth is never in it |
 
 The SQLite file itself stays private to the app in v1; the widget never opens the database.
 
@@ -235,13 +238,14 @@ Workbook layout:
 | `Expenses` | One row per debit: Date, Time, Counterparty, Category (or "Uncategorised"), Amount (₹, number format with Indian grouping), Source (SMS/Manual), Note, Ref no. Sorted by date. A bold total row at the bottom |
 | `Income` | Same columns for credits |
 | `Transfers` | Only when the month has any (5.21): Date, Time, From, To, Amount, Note. In neither of the sheets above |
-| `Summary` | Salary for the month, total spent, transferred out and in when there were any, remaining, then one row per category: Limit, Spent, Remaining, % used |
+| `Investments` | Only with a holding (5.22): every holding as it is on the day of the export, whatever the month, with units, invested, price and its date, value, gain; then that month's purchases and sales. In none of the sheets above |
+| `Summary` | Salary for the month, total spent, transferred out and in and invested when there were any, remaining, then one row per category: Limit, Spent, Remaining, % used |
 
-File name: `Paisa_<YYYY-MM>.xlsx` (or `Paisa_<start>_<end>.xlsx` when the period is salary-day based, see 5.11). Amounts are written as numbers, not strings, so Excel can sum them. A "Export all months" option writes one workbook with a sheet per month.
+File name: `Paisa_<YYYY-MM>.xlsx` (or `Paisa_<start>_<end>.xlsx` when the period is salary-day based, see 5.11). Amounts are written as numbers, not strings, so Excel can sum them. A "Export all months" option writes one workbook with a sheet per month, and one Investments sheet with every purchase and sale.
 
-**CSV (Rupesh, Phase 12).** Export and import use the Quanto columns: Date (`DD/MM/YYYY`), Amount (thousands grouping, two decimals), Category, Name, Account, Type (`Expense`/`Income`). Import previews before writing, creates missing categories by type, saves rows as `source = manual`, and skips rows already present (same day, amount, type and name, counted, so identical rows in one file are kept and a repeat import adds nothing). **Transfers are left out of the CSV** (Phase 16): the format has only Expense and Income, and writing them as either would turn them into spending or income in whatever reads the file, Paisa's own import included. Settings says so under the exports. A row marked as a transfer still counts as present, so importing an older CSV does not bring it back as spending.
+**CSV (Rupesh, Phase 12).** Export and import use the Quanto columns: Date (`DD/MM/YYYY`), Amount (thousands grouping, two decimals), Category, Name, Account, Type (`Expense`/`Income`). Import previews before writing, creates missing categories by type, saves rows as `source = manual`, and skips rows already present (same day, amount, type and name, counted, so identical rows in one file are kept and a repeat import adds nothing). **Transfers are left out of the CSV** (Phase 16): the format has only Expense and Income, and writing them as either would turn them into spending or income in whatever reads the file, Paisa's own import included. Settings says so under the exports. Purchases and sales of investments are left out for the same reason (Phase 17). A row marked as a transfer or an investment still counts as present, so importing an older CSV does not bring it back as spending.
 
-**Export for AI (Rupesh, Phase 12).** A Markdown file to give to any AI assistant: instructions, definitions, per-period totals, per-category spend against limits, then every transaction, then transfers between own accounts on their own. Raw SMS text, ref numbers and account numbers are left out.
+**Export for AI (Rupesh, Phase 12).** A Markdown file to give to any AI assistant: instructions, definitions, per-period totals, per-category spend against limits, then every transaction, then transfers between own accounts on their own, then investments on their own, with a note that no investment advice is asked for. Raw SMS text, ref numbers and account numbers are left out.
 
 ### 5.11 Month boundary: calendar or salary day
 
@@ -425,15 +429,38 @@ Agreed with Rupesh on 2026-12-29, with a sketch of the Accounts tab. Changed the
 
 **Transfers.** `transfers`: id, from\_account, to\_account, amount\_paise, occurred\_at, note, and the messages it was marked from. They are a table of their own, so no spending or income figure can pick them up; "Income left" on Analytics is income less expenses, so it does not move either. Added from the Accounts tab or a savings account's entries; edited, or deleted with Undo, from either account's list. A transfer out of a salary account lowers what is left this month on Budget, Summary, the Accounts tab and the widget, and one into it raises it. Budget and Summary show it on its own line ("₹20,000.00 transferred out"), and the small widget beside the month; otherwise the combined total would count that money twice. Each account shows only its own side (5.20), in Activity as a plain row, "To Savings account", which any filter hides.
 
-**Marking a message.** The edit sheet of a bank message has Mark as transfer, with two or more accounts. It asks for the other account and offers to join the matching row there: the same amount in the other direction within two days, with the same ref if both have one. That can be a message, a row typed in by hand, or a transfer already entered. The rows leave the transactions and are kept in the transfer, dated when the money left. If the other account's message arrives later, it joins by itself, as it would otherwise count the money twice. A message never joins a hand-typed transfer by itself. **Not a transfer**, in the transfer's sheet, puts the rows back as they were.
+**Marking a message.** The edit sheet of a bank message has Mark as transfer, with two or more accounts (under "Mark as…", beside Mark as investment, since Phase 17). It asks for the other account and offers to join the matching row there: the same amount in the other direction within two days, with the same ref if both have one. That can be a message, a row typed in by hand, or a transfer already entered. The rows leave the transactions and are kept in the transfer, dated when the money left. If the other account's message arrives later, it joins by itself, as it would otherwise count the money twice. A message never joins a hand-typed transfer by itself. **Not a transfer**, in the transfer's sheet, puts the rows back as they were.
 
-**Combined total.** The Accounts tab opens with one total: each savings balance, what is left this month in the salary accounts, and investments from Phase 17. A line under it gives the two parts, the second labelled "left this month", as it starts again with each period, as on Budget. Archived accounts, savings accounts with no balance and salary accounts with no salary are left out and named under the total. With nothing known the total is a dash, not zero. Below it, each account with its own figure.
+**Combined total.** The Accounts tab opens with one total: each savings balance, what is left this month in the salary accounts, and investments (5.22). A line under it gives the parts, each named, what is left labelled "left this month", as it starts again with each period, as on Budget. Archived accounts, savings accounts with no balance and salary accounts with no salary are left out and named under the total. With nothing known the total is a dash, not zero. Below it, each account with its own figure.
 
 **Trust.** A balance is only right if every message is read. Phase 16 adds the UPI credit template and compares the newest "Avl bal" in a savings account's messages with the balance computed at that moment. When they differ, the account is marked "bank differs" and its entries offer the bank's figure as a new point at that message's moment. Nothing changes until the user taps it, and setting a balance later settles it. Only messages with the account's own digits are compared.
 
 ### 5.22 Investments (Phase 17)
 
-Stocks and mutual funds: name, kind, units, amount invested and latest price, typed in by the user, with value, gain or loss, and the date of the price. Units and prices are integers in ten-thousandths, as funds use up to four decimals; values round to paise once. Buying from an account lowers its balance without counting as spending. Paisa shows figures only and gives no advice.
+Stocks and mutual funds, with units and prices typed in by the user. Paisa shows figures only: no advice, ratings or suggestions. Nothing goes online.
+
+**Data.** `holdings`, `trades` and `holding_prices` (3.2). Names are unique, case-insensitive. Units and prices have at most four decimals and eight digits before the point, kept as integers in ten-thousandths; money is integer paise. The maths is in `lib/domain/holdings.dart` and uses no doubles.
+
+**Starting simply.** Adding a holding asks for the name, the units held, what was paid for them in all and today's price, not each old purchase. That is its **starting units** entry; it touches no account. Units can be left blank, to start from the first purchase, and so can the price.
+
+**What the starting units hold.** Everything dated up to and including their moment, as a balance point does (5.21). A purchase or sale dated then or before is already in them: it still moves its account's money, but its units and cost are not added again, and its units may be left out. This is what keeps last month's SIP message from being counted twice in a fund entered today.
+
+**Rules.**
+- **Units held:** starting units, plus purchases, less sales, in order of date. At one moment purchases come before sales.
+- **Invested:** what the units still held cost, at **average cost**. A sale of `s` units out of `u` leaves `(u − s) / u` of the cost, whatever it was sold for. The cost is kept as an exact fraction through all entries and rounded to paise once, at the end, so many small sales lose nothing.
+- **Value:** units × latest price, rounded to paise once. The latest price is the one with the newest date.
+- **Gain or loss:** value less invested, for the units still held, in rupees and as a percentage of invested to two decimals. No percentage when nothing was paid. What past sales made is not in it.
+- Halves round away from zero.
+- **Refused, with the reason shown:** any entry, edit, delete or undo that would leave a sale of more units than were held on its date, or an entry after the starting units with no units.
+- A purchase can cost ₹0 (bonus shares) when no account paid.
+
+**Prices.** Each keeps its date, today unless another is picked, and stays in the history. Every value shows the date of its price; several together show it when it is one date, else the oldest. A holding with units and no price has no value: it shows a dash and "not counted" and is named under the total. It is never taken as zero or guessed from its cost.
+
+**Accounts.** A purchase can name the account that paid, and a sale the one it went into; neither has to. It then lowers or raises that savings balance, or that salary account's "left this month", exactly as a transfer does, and is never spending or income. Budget and Summary show it on the line for transfers ("₹5,000.00 invested"), as the figures would not add up without it. It is a neutral row in that account's Activity and entries, which any filter hides. An account with purchases or sales can be archived, not deleted.
+
+**Marking a message.** Mark as investment, on a bank message's edit sheet, turns the row into a purchase, or a sale for money that came in. It asks which holding and how many units; not for units when the starting units already have them. If the purchase was typed in already (the same amount within two days, with the same account or none), it offers to join that one. The row leaves the transactions and is kept in the trade, so the bank sending it again or an older CSV does not bring it back. **Not an investment** puts it back as it was. An unmarked message stays spending: nothing is marked by itself.
+
+**Where it shows.** Only on the Accounts tab: an Investments section under the accounts, with a row for mutual funds and one for stocks, each opening its list, and a page per holding with value, gain, units, invested, average cost and every entry, which can be edited, or swiped away with Undo. Deleting a holding also undoes what its entries did to accounts; it says so first, and has Undo. Gain and loss carry a plus or minus and are read out as "Gain" or "Loss", not told by colour alone. No value or gain is on any other tab or in the widget.
 
 ### 5.23 Automatic prices (Phase 18)
 

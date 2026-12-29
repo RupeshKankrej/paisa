@@ -29,29 +29,40 @@ class KeypadAmount extends StatelessWidget {
           ),
         ),
       ),
-      // One node, or VoiceOver finds a button with no name inside a named box.
-      MergeSemantics(
-        child: GestureDetector(
-          onLongPress: () => onChanged(''),
-          // A tooltip's own long press would win the gesture and block the clear.
-          child: Tooltip(
-            message: 'Backspace',
-            excludeFromSemantics: true,
-            triggerMode: TooltipTriggerMode.manual,
-            child: IconButton(
-              icon: const Icon(
-                Icons.backspace_outlined,
-                semanticLabel: 'Backspace',
-              ),
-              color: context.palette.textSecondary,
-              onPressed: amount.isEmpty
-                  ? null
-                  : () => onChanged(amount.substring(0, amount.length - 1)),
-            ),
+      Backspace(amount, onChanged: onChanged),
+    ],
+  );
+}
+
+/// Takes the last key off [amount], or all of it on a long press.
+class Backspace extends StatelessWidget {
+  const Backspace(this.amount, {super.key, required this.onChanged});
+
+  final String amount;
+  final ValueChanged<String> onChanged;
+
+  // One node, or VoiceOver finds a button with no name inside a named box.
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: GestureDetector(
+      onLongPress: () => onChanged(''),
+      // A tooltip's own long press would win the gesture and block the clear.
+      child: Tooltip(
+        message: 'Backspace',
+        excludeFromSemantics: true,
+        triggerMode: TooltipTriggerMode.manual,
+        child: IconButton(
+          icon: const Icon(
+            Icons.backspace_outlined,
+            semanticLabel: 'Backspace',
           ),
+          color: context.palette.textSecondary,
+          onPressed: amount.isEmpty
+              ? null
+              : () => onChanged(amount.substring(0, amount.length - 1)),
         ),
       ),
-    ],
+    ),
   );
 }
 

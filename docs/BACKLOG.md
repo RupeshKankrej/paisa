@@ -46,3 +46,8 @@
 - A time of day on the add sheet. A row gets the time it is typed in, so a morning purchase entered after Set balance at noon lowers a balance that already had it; Set balance again corrects it.
 - Transfers in the CSV, if a format with a transfer type is ever wanted.
 - The widget for a default savings account shows spending only, not its balance.
+- Gain made on past sales of an investment, beside the gain on what is still held.
+- Unit splits and mergers of a holding. Bonus shares can be entered as a purchase of ₹0; a split needs its starting units edited.
+- Dividends of a holding, linked to it. They are income like any other credit today.
+- A new bank message could offer to join the purchase typed in for it, as a transfer's second message does.
+- A full name for a holding on its own page when the title cuts it.

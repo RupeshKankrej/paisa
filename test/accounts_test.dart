@@ -11,6 +11,7 @@ import 'package:paisa/app/router.dart';
 import 'package:paisa/app/shell_widgets.dart';
 import 'package:paisa/core/month_key.dart';
 import 'package:paisa/data/database.dart';
+import 'package:paisa/data/ledger.dart';
 import 'package:paisa/data/providers.dart';
 import 'package:paisa/domain/models.dart';
 import 'package:paisa/domain/quanto_csv.dart';
@@ -185,6 +186,7 @@ void main() {
     Future<WorkbookData> data() async => (
       rows: await db.select(db.transactions).get(),
       transfers: await db.select(db.transfers).get(),
+      holdings: await db.holdingFigures(),
       categories: await db.watchCategories().first,
       accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,

@@ -14,12 +14,13 @@ import '../../domain/balances.dart';
 import '../../domain/budget.dart';
 import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
+import '../investments/holdings_screen.dart';
 import '../transfers/transfer_sheet.dart';
 import 'account_edit_sheet.dart';
 import 'savings_screen.dart';
 
-/// The Accounts tab (SPEC 5.20, 5.21), the only place with every account and
-/// the total they add up to. A tap makes one current, which is what the other
+/// The Accounts tab (SPEC 5.20 to 5.22), the only place with every account, the
+/// investments and the total they add up to. A tap makes one current, which is what the other
 /// tabs show, and opens a savings account's entries. What is left is for the
 /// current month, whatever month those tabs are on.
 class AccountsScreen extends ConsumerStatefulWidget {
@@ -80,17 +81,26 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     final archived = all.where((a) => a.isArchived);
     final salaries = ref.watch(everySalaryProvider).value ?? const {};
     final current = ref.watch(currentAccountProvider);
+    final period = Period.forMonthKey(
+      month,
+      ref.watch(salaryDayProvider).value,
+    );
     final transfers = transfersIn(
       ref.watch(everyTransferProvider).value ?? const [],
-      Period.forMonthKey(month, ref.watch(salaryDayProvider).value),
+      period,
     );
     final ledgers = {
       for (final a in all)
         if (a.kind == AccountKind.savings)
           a.id: ref.watch(ledgerProvider(a.id)),
     };
-    // A total of only some of the accounts would jump as the rest load.
-    if (ledgers.values.contains(null)) {
+    final trades = tradesIn(
+      ref.watch(everyTradeProvider).value ?? const [],
+      period,
+    );
+    final holdings = ref.watch(holdingsProvider);
+    // A total of only some of it would jump as the rest loads.
+    if (ledgers.values.contains(null) || holdings == null) {
       return const Center(child: CircularProgressIndicator());
     }
     int spentIn(Account a) => sumPaise(spendOf(rowsOf(rows, a.id)).values);
@@ -99,7 +109,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
         : leftThisMonth(
             resolveAmount(salaryOf(a, salaries), month),
             spentIn(a),
-            transferTotals(transfers, a.id),
+            movedTotals(transfers, trades, a.id),
           );
     Widget tile(Account a) {
       final paise = figure(a);
@@ -123,20 +133,19 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     final defaultId = ref.watch(defaultAccountIdProvider).value;
     final fallback = accounts.where((a) => a.id == defaultId).firstOrNull;
     final caption = Theme.of(context).textTheme.bodySmall;
+    final total = CombinedTotal([
+      for (final a in all)
+        (
+          name: a.name,
+          kind: a.kind,
+          isArchived: a.isArchived,
+          paise: figure(a),
+        ),
+    ], holdings: sumOf(holdings));
     return ListView(
       padding: listClearance(context).copyWith(top: 8),
       children: [
-        _Total(
-          CombinedTotal([
-            for (final a in all)
-              (
-                name: a.name,
-                kind: a.kind,
-                isArchived: a.isArchived,
-                paise: figure(a),
-              ),
-          ]),
-        ),
+        _Total(total),
         if (accounts.length > 1)
           Center(
             child: ActionChip(
@@ -150,7 +159,14 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               ),
             ),
           ),
-        const SizedBox(height: 16),
+        // Told apart only once there is something to tell them apart from.
+        if (holdings.isEmpty)
+          const SizedBox(height: 16)
+        else
+          SectionHeader('Accounts', switch ((total.savings, total.left)) {
+            (null, null) => null,
+            (final savings, final left) => sumPaise([?savings, ?left]),
+          }),
         Card(
           margin: const EdgeInsets.symmetric(horizontal: 16),
           child: Column(
@@ -186,6 +202,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               style: caption,
             ),
           ),
+        InvestmentsSection(holdings),
         if (archived.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
@@ -198,7 +215,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
   }
 }
 
-/// Everything the accounts come to, what it is made of and what it leaves out.
+/// Everything the accounts and investments come to, what it is made of and what it leaves out.
 class _Total extends StatelessWidget {
   const _Total(this.sum);
 
@@ -207,7 +224,7 @@ class _Total extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final caption = Theme.of(context).textTheme.bodySmall;
-    final CombinedTotal(:total, :savings, :left, :leftOut) = sum;
+    final CombinedTotal(:total, :savings, :left, :investments, :leftOut) = sum;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Column(
@@ -223,6 +240,8 @@ class _Total extends StatelessWidget {
               [
                 if (savings != null) '${Money.format(savings)} in savings',
                 if (left != null) '${Money.format(left)} left this month',
+                if (investments != null)
+                  '${Money.format(investments)} in investments',
               ].join(' + '),
               key: const Key('total-parts'),
               textAlign: TextAlign.center,
@@ -323,40 +342,7 @@ class _AccountTile extends ConsumerWidget {
         ),
         onPressed: edit,
       ),
-      // Paired by line, as the caption is wider than most amounts and would take
-      // that width from the name.
-      title: largeText(context)
-          ? NameAndAmounts(
-              name: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 2,
-                children: [name, detail],
-              ),
-              amounts: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                spacing: 2,
-                children: [amount, when],
-              ),
-            )
-          : Column(
-              spacing: 2,
-              children: [
-                Row(
-                  spacing: 8,
-                  children: [
-                    Expanded(child: name),
-                    amount,
-                  ],
-                ),
-                Row(
-                  spacing: 8,
-                  children: [
-                    Expanded(child: detail),
-                    when,
-                  ],
-                ),
-              ],
-            ),
+      title: PairedLines(lines: [name, detail], figures: [amount, when]),
       onTap: current == null && !savings
           ? edit
           : () {

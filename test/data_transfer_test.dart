@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paisa/data/database.dart';
+import 'package:paisa/data/ledger.dart';
 import 'package:paisa/domain/models.dart';
 import 'package:paisa/domain/quanto_csv.dart';
 import 'package:paisa/features/settings/ai_export.dart';
@@ -220,6 +221,7 @@ void main() {
     Future<WorkbookData> data({int? salaryDay}) async => (
       rows: await db.select(db.transactions).get(),
       transfers: await db.select(db.transfers).get(),
+      holdings: await db.holdingFigures(),
       categories: await db.watchCategories().first,
       accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,
@@ -492,6 +494,7 @@ void main() {
     final report = aiReport((
       rows: await db.select(db.transactions).get(),
       transfers: await db.select(db.transfers).get(),
+      holdings: await db.holdingFigures(),
       categories: await db.watchCategories().first,
       accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,

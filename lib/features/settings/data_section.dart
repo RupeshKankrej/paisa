@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/month_picker.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/quanto_csv.dart';
 import 'ai_export.dart';
@@ -81,6 +82,7 @@ class DataActions {
   Future<WorkbookData> _workbookData() async => (
     rows: await _db.select(_db.transactions).get(),
     transfers: await _db.select(_db.transfers).get(),
+    holdings: await _db.holdingFigures(),
     categories: await _db.watchCategories().first,
     accounts: await _db.watchAccounts().first,
     budgets: await _db.watchBudgetAmounts().first,
@@ -224,5 +226,5 @@ class DataActions {
 }
 
 const csvFormatNote =
-    'CSV uses the Quanto columns, which have no transfers, so those are left '
-    'out. Importing skips rows already in Paisa.';
+    'CSV uses the Quanto columns, which have no transfers or investments, so '
+    'those are left out. Importing skips rows already in Paisa.';

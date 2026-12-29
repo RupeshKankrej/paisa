@@ -104,7 +104,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     final left = leftThisMonth(
       salary,
       spent,
-      ref.watch(transferTotalsProvider(month)),
+      ref.watch(movedTotalsProvider(month)),
     );
     final captionStyle = Theme.of(context).textTheme.bodySmall;
     return ListView(
@@ -135,7 +135,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   : captionStyle,
             ),
           ),
-          TransferLine(month),
+          MovedLine(month),
         ],
         const SizedBox(height: 16),
         Padding(
