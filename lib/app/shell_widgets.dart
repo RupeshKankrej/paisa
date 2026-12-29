@@ -12,15 +12,16 @@ import '../core/theme/motion.dart';
 import '../core/theme/tokens.dart';
 import '../data/providers.dart';
 import '../features/expenses/transaction_sheet.dart';
+import '../features/settings/account_picker.dart';
 import 'glass.dart';
-import 'month_picker.dart';
 
 const _navHeight = 64.0;
 const _navGap = 8.0;
 
-/// App bar for a tab: settings button on the left, month dropdown or a title.
+/// App bar for a tab: settings button on the left, then the account the tab
+/// shows, or a title.
 AppBar tabAppBar({
-  Widget title = const MonthPicker(),
+  Widget title = const AccountSwitcher(),
   List<Widget>? actions,
   Widget? flexibleSpace,
 }) => AppBar(
@@ -34,7 +35,7 @@ AppBar tabAppBar({
 /// App bar for a tab whose page scrolls under it, month dropdown in the page.
 /// [top] is the page's colour at its very top, where that is not the background.
 AppBar floatingTabAppBar({Color? top}) =>
-    tabAppBar(title: const SizedBox.shrink(), flexibleSpace: _TopFade(top));
+    tabAppBar(flexibleSpace: _TopFade(top));
 
 /// Fades a list out under the clock and settings button once it is scrolled.
 class _TopFade extends StatefulWidget {

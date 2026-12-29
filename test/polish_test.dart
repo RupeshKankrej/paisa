@@ -204,7 +204,7 @@ void main() {
     tester,
   ) async {
     for (var id = 1; id < 6; id++) {
-      await db.setBudget(id, null, 1000);
+      await db.setBudget(1, id, null, 1000);
     }
     await pumpApp(tester, size: small);
     await tab(tester, 'Budget');
@@ -242,8 +242,8 @@ void main() {
   for (final (name, size) in [('small', small), ('iPhone 15', iphone15)]) {
     // 1.35 is the largest of iOS's normal text sizes. An overflow fails a test.
     testWidgets('large text fits on a $name screen', (tester) async {
-      await db.setSalary(null, 10000000);
-      await db.setBudget(1, null, 2500000);
+      await db.setSalary(1, null, 10000000);
+      await db.setBudget(1, 1, null, 2500000);
       await add(1234567);
       await add(120050, category: null);
       await pumpApp(tester, size: size, text: 1.35);

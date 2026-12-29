@@ -285,7 +285,7 @@ void main() {
   testWidgets('salary counts as income, once, with other credits', (
     tester,
   ) async {
-    await db.setSalary(null, 10000000); // 1,00,000
+    await db.setSalary(1, null, 10000000); // 1,00,000
     await add(500000, type: TransactionType.credit); // 5,000, a refund
     await add(2000000); // 20,000 spent
     final last = MonthKey.start(MonthKey.shift(month, -1));
@@ -407,9 +407,9 @@ void main() {
   testWidgets('budget pie: light and dark parts, unallocated, grey, legend', (
     tester,
   ) async {
-    await db.setSalary(null, 1000000);
-    await db.setBudget(food, null, 200000);
-    await db.setBudget(travel, null, 100000);
+    await db.setSalary(1, null, 1000000);
+    await db.setBudget(1, food, null, 200000);
+    await db.setBudget(1, travel, null, 100000);
     await add(50000, category: food);
     await add(150000, category: travel);
     await add(10000);
@@ -443,8 +443,8 @@ void main() {
   testWidgets('budget pie: spend above salary changes header and adds a ring', (
     tester,
   ) async {
-    await db.setSalary(null, 100000);
-    await db.setBudget(food, null, 50000);
+    await db.setSalary(1, null, 100000);
+    await db.setBudget(1, food, null, 50000);
     await add(300000, category: food);
     await add(100000, category: travel); // no limit, still counted
     await pump(tester);
@@ -461,7 +461,7 @@ void main() {
   testWidgets('day-wise and pie follow the month boundary toggle', (
     tester,
   ) async {
-    await db.setSalary(null, 100000);
+    await db.setSalary(1, null, 100000);
     await add(10000, category: food, at: DateTime(2026, 10, 27));
     await add(20000, category: food, at: DateTime(2026, 10, 28));
     await db.setSalaryDay(28);

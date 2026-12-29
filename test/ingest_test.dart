@@ -13,6 +13,23 @@ import 'parser_test.dart' show creditSample, debitSample;
 String line(String text, {String at = '2026-10-30T10:15:30Z'}) =>
     jsonEncode({'text': text, 'received_at': at, 'source': 'intent'});
 
+/// Salary and limits as they were before each had an account (schema 6).
+Future<void> rewindBudgets(AppDatabase db) async {
+  for (final sql in [
+    'DROP TABLE budgets',
+    'DROP TABLE salary',
+    'CREATE TABLE budgets (id INTEGER PRIMARY KEY AUTOINCREMENT, category_id '
+        'INTEGER NOT NULL, month TEXT, amount_paise INTEGER NOT NULL)',
+    'CREATE TABLE salary (id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT, '
+        'amount_paise INTEGER NOT NULL)',
+    "CREATE UNIQUE INDEX budgets_category_month ON budgets (category_id, "
+        "COALESCE(month, ''))",
+    "CREATE UNIQUE INDEX salary_month ON salary (COALESCE(month, ''))",
+  ]) {
+    await db.customStatement(sql);
+  }
+}
+
 void main() {
   late AppDatabase db;
 
@@ -175,6 +192,7 @@ void main() {
       final v1 = AppDatabase(NativeDatabase(file));
       await v1.select(v1.categories).get();
       await v1.customStatement('DROP TABLE settings');
+      await rewindBudgets(v1);
       await v1.customStatement(
         'ALTER TABLE transactions DROP COLUMN account_id',
       );
@@ -323,6 +341,7 @@ void main() {
       await add('Groceries', raw: debitSample); // renamed
       await add('SAMPLE ENTERPRISES', note: 'mine', raw: debitSample);
       await add('SAMPLE ENTERPRISES'); // manual
+      await rewindBudgets(v4);
       await v4.customStatement(
         'ALTER TABLE transactions DROP COLUMN account_id',
       );
@@ -359,7 +378,9 @@ void main() {
     await add(' ', 4, TransactionType.debit);
     await add('Pay', 5, TransactionType.credit);
     expect(
-      await db.watchRecentTexts(TransactionType.debit, notes: false).first,
+      await db
+          .watchRecentTexts(TransactionType.debit, notes: false, accountId: 1)
+          .first,
       ['Chai', 'Lunch'],
     );
   });

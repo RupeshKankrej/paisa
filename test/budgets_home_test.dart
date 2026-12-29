@@ -96,7 +96,7 @@ void main() {
   // Worked by hand: debits 1,200.50 + 300.25 + 99.25 = 1,600.00. The credit and
   // last month's debit are left out. 10,000.00 - 1,600.00 = 8,400.00.
   Future<void> seedMonth() async {
-    await db.setSalary(null, 1000000);
+    await db.setSalary(1, null, 1000000);
     await add(120050, category: food);
     await add(30025, category: travel);
     await add(9925);
@@ -124,7 +124,7 @@ void main() {
   testWidgets('spending past the salary turns remaining red and marks it', (
     tester,
   ) async {
-    await db.setSalary(null, 10000);
+    await db.setSalary(1, null, 10000);
     await add(15000, category: food);
     await pump(tester, const BudgetScreen());
     final remaining = tester.widget<Text>(find.text('-₹50.00'));
@@ -146,7 +146,7 @@ void main() {
   testWidgets('a salary override applies to that month, blank restores it', (
     tester,
   ) async {
-    await db.setSalary(null, 1000000);
+    await db.setSalary(1, null, 1000000);
     await pump(tester, const BudgetScreen());
 
     await tester.tap(find.text('of ₹10,000.00'));
@@ -163,18 +163,18 @@ void main() {
     expect(find.text('of ₹12,000.50'), findsOneWidget);
 
     final next = MonthKey.shift(month, 1);
-    expect(await first(tester, db.watchSalaryAmounts()), {
+    expect((await first(tester, db.watchSalaryAmounts()))[1], {
       null: 1000000,
       month: 1200050,
     });
-    expect((await first(tester, db.watchSalaryAmounts()))[next], isNull);
+    expect((await first(tester, db.watchSalaryAmounts()))[1]?[next], isNull);
 
     await tester.tap(find.text('of ₹12,000.50'));
     await tester.pumpAndSettle();
     await tester.enterText(field, '');
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await settle(tester);
-    expect(await first(tester, db.watchSalaryAmounts()), {null: 1000000});
+    expect((await first(tester, db.watchSalaryAmounts()))[1], {null: 1000000});
   });
 
   testWidgets('the uncategorised shortcut opens Expenses filtered to them', (
@@ -215,9 +215,9 @@ void main() {
     tester,
   ) async {
     await seedMonth();
-    await db.setBudget(food, null, 100000); // 120% with 1,200.50 spent
-    await db.setBudget(travel, null, 40000); // 75% with 300.25 spent
-    await db.setBudget(1, null, 50000); // Housing, nothing spent
+    await db.setBudget(1, food, null, 100000); // 120% with 1,200.50 spent
+    await db.setBudget(1, travel, null, 40000); // 75% with 300.25 spent
+    await db.setBudget(1, 1, null, 50000); // Housing, nothing spent
     await pump(tester, const CategoriesScreen());
 
     expect(find.text('₹8,400.00 left of ₹10,000.00'), findsOneWidget);
@@ -282,7 +282,7 @@ void main() {
   testWidgets('Summary marks spend past the salary on the donut', (
     tester,
   ) async {
-    await db.setSalary(null, 10000);
+    await db.setSalary(1, null, 10000);
     await add(15000, category: food);
     await pump(tester, const CategoriesScreen());
     expect(find.text('Over salary by ₹50.00'), findsOneWidget);
@@ -299,7 +299,7 @@ void main() {
   testWidgets('the Income chip shows only categories with income', (
     tester,
   ) async {
-    await db.setBudget(food, null, 100000);
+    await db.setBudget(1, food, null, 100000);
     await add(5000, category: food);
     await add(70000, category: travel, type: TransactionType.credit);
     await pump(tester, const CategoriesScreen());
@@ -322,12 +322,12 @@ void main() {
   });
 
   testWidgets('limits left above a lowered salary show a note', (tester) async {
-    await db.setSalary(null, 100000);
-    await db.setBudget(food, null, 80000);
+    await db.setSalary(1, null, 100000);
+    await db.setBudget(1, food, null, 80000);
     await pump(tester, const CategoriesScreen());
     expect(find.textContaining('more than the salary'), findsNothing);
 
-    await tester.runAsync(() => db.setSalary(null, 50000));
+    await tester.runAsync(() => db.setSalary(1, null, 50000));
     await settle(tester);
     expect(
       find.textContaining('₹800.00, more than the salary by ₹300.00'),
@@ -338,8 +338,8 @@ void main() {
   testWidgets('a limit override from Summary replaces it for one month only', (
     tester,
   ) async {
-    await db.setSalary(null, 1000000);
-    await db.setBudget(food, null, 100000);
+    await db.setSalary(1, null, 1000000);
+    await db.setBudget(1, food, null, 100000);
     await pump(tester, const CategoriesScreen());
 
     await tester.tap(find.text('Food'));
@@ -359,7 +359,7 @@ void main() {
     await settle(tester);
 
     expect(inTile('Food', 'of ₹250.00'), findsOneWidget);
-    expect((await first(tester, db.watchBudgetAmounts()))[food], {
+    expect((await first(tester, db.watchBudgetAmounts()))[1]?[food], {
       null: 100000,
       month: 25000,
     });
@@ -369,7 +369,7 @@ void main() {
     tester,
   ) async {
     // Picked explicitly so the test does not depend on today's date.
-    await db.setSalary(null, 1000000);
+    await db.setSalary(1, null, 1000000);
     await add(10000, category: food, at: DateTime(2026, 10, 27, 23, 59));
     await add(20000, category: food, at: DateTime(2026, 10, 28));
     await add(40000, category: food, at: DateTime(2026, 11, 27, 23, 59));
@@ -410,10 +410,13 @@ void main() {
   testWidgets('overrides survive a boundary flip, keyed on the label', (
     tester,
   ) async {
-    await db.setSalary('2026-11', 123400);
+    await db.setSalary(1, '2026-11', 123400);
     await db.setSalaryDay(28);
     await db.setSalaryDay(null);
-    expect((await first(tester, db.watchSalaryAmounts()))['2026-11'], 123400);
+    expect(
+      (await first(tester, db.watchSalaryAmounts()))[1]?['2026-11'],
+      123400,
+    );
   });
 
   testWidgets('Settings sets the default salary and the salary day', (
@@ -429,7 +432,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await settle(tester);
     expect(find.text('₹1,23,456.00'), findsOneWidget);
-    expect((await first(tester, db.watchSalaryAmounts()))[null], 12345600);
+    expect((await first(tester, db.watchSalaryAmounts()))[1]?[null], 12345600);
 
     await tester.tap(find.byType(SwitchListTile));
     await settle(tester);

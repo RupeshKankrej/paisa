@@ -11,8 +11,8 @@ typedef WorkbookData = ({
   List<TransactionRow> rows,
   List<Category> categories,
   List<Account> accounts,
-  Map<int, Map<String?, int>> budgets,
-  Map<String?, int> salaries,
+  Map<int, Map<int, Map<String?, int>>> budgets, // by account, then category
+  Map<int, Map<String?, int>> salaries, // by account
   int? salaryDay,
 });
 
@@ -137,11 +137,32 @@ void _writeSummary(
   String month,
   List<TransactionRow> rows,
 ) {
-  // Salary and limits are measured on salary accounts only (SPEC 5.20).
-  final spend = spendOf(salaryRows(rows, data.accounts));
+  final used = {for (final r in rows) r.accountId};
+  final accounts = [
+    for (final a in data.accounts)
+      if (!a.isArchived || used.contains(a.id)) a,
+  ];
+  for (final (i, a) in accounts.indexed) {
+    if (accounts.length > 1) {
+      if (i > 0) sheet.appendRow([TextCellValue('')]);
+      _appendBold(sheet, [TextCellValue(a.name)]);
+    }
+    _writeAccountSummary(sheet, data, month, a, rowsOf(rows, a.id));
+  }
+}
+
+/// One account's salary and limits, never mixed with another's (SPEC 5.20).
+void _writeAccountSummary(
+  Sheet sheet,
+  WorkbookData data,
+  String month,
+  Account account,
+  List<TransactionRow> rows,
+) {
+  final spend = spendOf(rows);
   final spent = sumPaise(spend.values);
-  final total = sumPaise(spendOf(rows).values);
-  final salary = resolveAmount(data.salaries, month);
+  final budgets = data.budgets[account.id] ?? const {};
+  final salary = resolveAmount(salaryOf(account, data.salaries), month);
 
   void amountRow(String label, int? paise) {
     sheet.appendRow([
@@ -151,12 +172,12 @@ void _writeSummary(
     if (paise != null) _formatAmountCell(sheet, sheet.maxRows - 1, 1);
   }
 
-  amountRow('Salary', salary);
-  amountRow('Total spent', total);
-  if (total != spent) {
-    amountRow('From savings accounts, not counted below', total - spent);
+  final hasSalary = account.kind == AccountKind.salary;
+  if (hasSalary) amountRow('Salary', salary);
+  amountRow('Total spent', spent);
+  if (hasSalary) {
+    amountRow('Remaining', salary == null ? null : salary - spent);
   }
-  amountRow('Remaining', salary == null ? null : salary - spent);
   sheet.appendRow([TextCellValue('')]);
   _appendBold(sheet, [
     TextCellValue('Category'),
@@ -194,7 +215,7 @@ void _writeSummary(
     final spentHere = spend[c.id];
     final listed = c.type == CategoryType.expense && !c.isArchived;
     if (!listed && spentHere == null) continue;
-    final limit = resolveAmount(data.budgets[c.id] ?? const {}, month);
+    final limit = resolveAmount(budgets[c.id] ?? const {}, month);
     categoryRow(c.name, limit, spentHere ?? 0);
   }
 }

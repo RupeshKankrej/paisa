@@ -13,7 +13,6 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../../domain/row_title.dart';
 import '../budgets/category_picker.dart';
-import '../settings/account_picker.dart';
 import 'day_bar_chart.dart';
 import 'transaction_sheet.dart';
 import '../../app/glass.dart';
@@ -74,9 +73,12 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         // The widget's copy of the categories can be older than the database.
         final wanted = widget.addCategory;
+        final db = ref.read(databaseProvider);
         final categories = wanted == null
             ? const <Category>[]
-            : await ref.read(databaseProvider).watchCategories().first;
+            : await db.watchCategories().first;
+        // The widget shows the default account, so its links add there.
+        final account = await db.defaultAccountId();
         if (!mounted) return;
         openTransactionSheet(
           context,
@@ -85,6 +87,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           null,
           widget.addIncome ? TransactionType.credit : null,
           categories.any((c) => c.id == wanted) ? wanted : null,
+          account,
         );
       });
 
@@ -108,12 +111,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     final month = ref.watch(selectedMonthProvider);
     final transactions = ref.watch(transactionsProvider(month));
     final categoryFilter = ref.watch(categoryFilterProvider).value;
-    final account = ref.watch(filteredAccountProvider);
     List<TransactionRow> narrowed(List<TransactionRow> rows) => [
       for (final r in rows)
-        if (filterMatches(categoryFilter, r.categoryId) &&
-            (account == null || r.accountId == account.id))
-          r,
+        if (filterMatches(categoryFilter, r.categoryId)) r,
     ];
     final rows = narrowed(transactions.value ?? const []);
     return ScaffoldMessenger(
@@ -187,8 +187,6 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                           showCategoryFilter(context, CategoryType.expense),
                     ),
                   ),
-                  if (ref.watch(severalAccountsProvider))
-                    const AccountFilterChip(),
                   for (final (label, filter) in _filters)
                     GlassChip(
                       child: ChoiceChip(

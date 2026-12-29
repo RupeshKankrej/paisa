@@ -200,7 +200,7 @@ void main() {
         rawText: const Value('raw'),
       ),
     );
-    await db.setSalary(null, 100);
+    await db.setSalary(1, null, 100);
     final json = jsonDecode(
       await exportJson(db, DateTime.utc(2026, 11)),
     ) as Map<String, dynamic>;
@@ -255,8 +255,8 @@ void main() {
       await add(5000, DateTime(2026, 10, 1, 8), TransactionType.debit);
       await add(100, DateTime(2026, 9, 1), TransactionType.debit);
       await add(30000000, DateTime(2026, 10, 28), TransactionType.credit);
-      await db.setSalary(null, 50000000);
-      await db.setBudget(food.id, null, 20000000);
+      await db.setSalary(1, null, 50000000);
+      await db.setBudget(1, food.id, null, 20000000);
       return food.id;
     }
 
@@ -353,7 +353,7 @@ void main() {
           categoryId: Value(parents.id),
         ),
       );
-      await source.setBudget(parents.id, null, 5000);
+      await source.setBudget(1, parents.id, null, 5000);
       await source.setSalaryDay(28);
       await source
           .into(source.ingestLog)
@@ -396,7 +396,10 @@ void main() {
         (c) => c.name == 'Parents',
       );
       expect(parents.emoji, '👪');
-      expect((await db.watchBudgetAmounts().first)[parents.id]?[null], 5000);
+      expect(
+        (await db.watchBudgetAmounts().first)[1]?[parents.id]?[null],
+        5000,
+      );
       // The attachment is gone, so a second restore can attach again.
       await applyRestore(db, work());
       expect(await count(), 1);
@@ -482,8 +485,8 @@ void main() {
     );
     await add(5000, DateTime(2026, 10, 3), TransactionType.debit);
     await add(10000000, DateTime(2026, 9, 28), TransactionType.credit);
-    await db.setSalary(null, 10000000);
-    await db.setBudget(food.id, null, 500000);
+    await db.setSalary(1, null, 10000000);
+    await db.setBudget(1, food.id, null, 500000);
 
     final report = aiReport((
       rows: await db.select(db.transactions).get(),
@@ -494,10 +497,22 @@ void main() {
       salaryDay: null,
     ), DateTime(2026, 11, 1));
 
-    expect(report, contains('| 2026-10 | 100000 | 0 | 170.50 | 170.50 | 2 |'));
-    expect(report, contains('| 2026-09 | 100000 | 100000 | 0 | 0 | 1 |'));
-    expect(report, contains('| 2026-10 | Food | 120.50 | 120.50 | 5000 |'));
-    expect(report, contains('| 2026-10 | Uncategorised | 50 | 50 | none |'));
+    expect(
+      report,
+      contains('| 2026-10 | Salary account | 100000 | 0 | 170.50 | 2 |'),
+    );
+    expect(
+      report,
+      contains('| 2026-09 | Salary account | 100000 | 100000 | 0 | 1 |'),
+    );
+    expect(
+      report,
+      contains('| 2026-10 | Salary account | Food | 120.50 | 5000 |'),
+    );
+    expect(
+      report,
+      contains('| 2026-10 | Salary account | Uncategorised | 50 | none |'),
+    );
     expect(
       report,
       contains('2026-10-02,expense,120.50,Food,Salary account,"Lunch, big",'),

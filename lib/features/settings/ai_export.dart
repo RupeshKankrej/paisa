@@ -29,8 +29,8 @@ Ask me anything you need to know before drawing a conclusion you are unsure of.
 - `expense` is money out and `income` is money in.
 - "Salary setting" is the monthly salary I entered. "Income received" is what was
   recorded as coming in, so it can include that same salary; do not add them.
-- Only spending from accounts of kind Salary counts against the salary setting and
-  the category limits. The "from salary accounts" columns hold that part.
+- Accounts are separate. Salary and limits belong to one account; a savings account
+  has no salary. Compare spending only with its own account's salary and limits.
 - Uncategorised rows are real spending that I have not tagged yet.
 - Transfers between my own accounts may appear as expenses or income.
 ''';
@@ -77,22 +77,34 @@ String aiReport(WorkbookData data, DateTime now) {
     ..writeln('## Months')
     ..writeln()
     ..writeln(
-      '| Month | Salary setting | Income received | Spent '
-      '| Spent from salary accounts | Transactions |',
+      '| Month | Account | Salary setting | Income received | Spent '
+      '| Transactions |',
     )
     ..writeln('| --- | --- | --- | --- | --- | --- |');
-  for (final month in months) {
-    final inMonth = [for (final i in byMonth[month]!) rows[i]];
-    final counted = spendOf(salaryRows(inMonth, data.accounts)).values;
+  // Each account's rows in each month it has any.
+  final parts = [
+    for (final month in months)
+      for (final a in data.accounts)
+        (
+          month: month,
+          account: a,
+          rows: rowsOf([for (final i in byMonth[month]!) rows[i]], a.id),
+        ),
+  ].where((p) => p.rows.isNotEmpty).toList();
+  for (final (:month, :account, rows: inMonth) in parts) {
     int total(TransactionType type) => sumPaise(
       inMonth.where((r) => r.type == type).map((r) => r.amountPaise),
     );
-    final salary = resolveAmount(data.salaries, month);
+    final salary = resolveAmount(salaryOf(account, data.salaries), month);
+    final setting = account.kind == AccountKind.savings
+        ? 'none'
+        : salary == null
+        ? 'not set'
+        : _rupees(salary);
     out.writeln(
-      '| $month | ${salary == null ? 'not set' : _rupees(salary)} '
+      '| $month | ${_cell(_accountName(account))} | $setting '
       '| ${_rupees(total(TransactionType.credit))} '
-      '| ${_rupees(total(TransactionType.debit))} '
-      '| ${_rupees(sumPaise(counted))} | ${inMonth.length} |',
+      '| ${_rupees(total(TransactionType.debit))} | ${inMonth.length} |',
     );
   }
 
@@ -100,21 +112,19 @@ String aiReport(WorkbookData data, DateTime now) {
     ..writeln()
     ..writeln('## Spending by category and month')
     ..writeln()
-    ..writeln('| Month | Category | Spent | From salary accounts | Limit |')
+    ..writeln('| Month | Account | Category | Spent | Limit |')
     ..writeln('| --- | --- | --- | --- | --- |');
-  for (final month in months) {
-    final inMonth = [for (final i in byMonth[month]!) rows[i]];
-    final spend = spendOf(inMonth);
-    final counted = spendOf(salaryRows(inMonth, data.accounts));
-    final sorted = spend.entries.toList()
+  for (final (:month, :account, rows: inMonth) in parts) {
+    final sorted = spendOf(inMonth).entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     for (final MapEntry(key: id, value: paise) in sorted) {
-      final limit = id == null
-          ? null
-          : resolveAmount(data.budgets[id] ?? const {}, month);
+      final limit = resolveAmount(
+        data.budgets[account.id]?[id] ?? const {},
+        month,
+      );
       out.writeln(
-        '| $month | ${_cell(names[id] ?? 'Uncategorised')} | ${_rupees(paise)} '
-        '| ${_rupees(counted[id] ?? 0)} '
+        '| $month | ${_cell(_accountName(account))} '
+        '| ${_cell(names[id] ?? 'Uncategorised')} | ${_rupees(paise)} '
         '| ${limit == null ? 'none' : _rupees(limit)} |',
       );
     }

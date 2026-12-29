@@ -37,22 +37,6 @@ Map<int?, int> spendOf(List<TransactionRow> rows) => spendByCategory(
       .map((r) => (r.categoryId, r.amountPaise)),
 );
 
-/// The rows measured against the salary: all but those of savings accounts
-/// (SPEC 5.20).
-List<TransactionRow> salaryRows(
-  List<TransactionRow> rows,
-  List<Account> accounts,
-) {
-  final savings = {
-    for (final a in accounts)
-      if (a.kind == AccountKind.savings) a.id,
-  };
-  return [
-    for (final r in rows)
-      if (!savings.contains(r.accountId)) r,
-  ];
-}
-
 /// The month's resolved limit of each expense category that has one, in order.
 Map<int, int> expenseLimits(
   List<Category> categories,
@@ -96,32 +80,7 @@ final failedMessagesProvider = StreamProvider<List<IngestLogRow>>(
   (ref) => ref.watch(databaseProvider).watchFailedMessages(),
 );
 
-final transactionsProvider = StreamProvider.autoDispose
-    .family<List<TransactionRow>, String>(
-      (ref, month) => ref
-          .watch(databaseProvider)
-          .watchTransactions(
-            Period.forMonthKey(month, ref.watch(salaryDayProvider).value),
-          ),
-    );
-
-/// A month's rows of the salary accounts, for Budget, limits and the widget.
-final salaryTransactionsProvider = Provider.autoDispose
-    .family<AsyncValue<List<TransactionRow>>, String>((ref, month) {
-      final rows = ref.watch(transactionsProvider(month));
-      return switch (ref.watch(accountsProvider)) {
-        AsyncValue(value: final accounts?) => rows.whenData(
-          (rows) => salaryRows(rows, accounts),
-        ),
-        AsyncError(:final error, :final stackTrace) => AsyncError(
-          error,
-          stackTrace,
-        ),
-        _ => const AsyncLoading(),
-      };
-    });
-
-/// Archived ones included, as their rows still count.
+/// Archived ones included, as their rows can still be looked at.
 final accountsProvider = StreamProvider<List<Account>>(
   (ref) => ref.watch(databaseProvider).watchAccounts(),
 );
@@ -130,36 +89,107 @@ final defaultAccountIdProvider = StreamProvider<int?>(
   (ref) => ref.watch(databaseProvider).watchDefaultAccountId(),
 );
 
-/// Whether there is anything to filter by. Archived ones count, as their rows
-/// are still listed.
-final severalAccountsProvider = Provider<bool>(
-  (ref) => (ref.watch(accountsProvider).value?.length ?? 0) > 1,
+final _currentAccountIdProvider = StreamProvider<int?>(
+  (ref) => ref.watch(databaseProvider).watchCurrentAccountId(),
 );
 
-/// The account Activity and Summary are narrowed to; null means all accounts.
-final accountFilterProvider = StateProvider<int?>((ref) => null);
-
-/// [accountFilterProvider]'s account, or null once it is gone.
-final filteredAccountProvider = Provider<Account?>((ref) {
-  final id = ref.watch(accountFilterProvider);
-  final accounts = ref.watch(accountsProvider).value ?? const [];
-  return accounts.where((a) => a.id == id).firstOrNull;
+/// The one account Activity, Summary, Budget and Analytics show (SPEC 5.20),
+/// null until loaded.
+final currentAccountProvider = Provider<Account?>((ref) {
+  final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
+  final picked = ref.watch(_currentAccountIdProvider);
+  final fallback = ref.watch(defaultAccountIdProvider);
+  if (!picked.hasValue || !fallback.hasValue) return null;
+  Account? byId(int? id) => accounts.where((a) => a.id == id).firstOrNull;
+  return byId(picked.value) ?? byId(fallback.value) ?? accounts.firstOrNull;
 });
 
-final allTransactionsProvider = StreamProvider<List<TransactionRow>>(
+List<TransactionRow> rowsOf(List<TransactionRow> rows, int accountId) => [
+  for (final r in rows)
+    if (r.accountId == accountId) r,
+];
+
+AsyncValue<List<TransactionRow>> _ofCurrent(
+  Ref ref,
+  AsyncValue<List<TransactionRow>> rows,
+) {
+  final id = ref.watch(currentAccountProvider.select((a) => a?.id));
+  if (id != null) return rows.whenData((rows) => rowsOf(rows, id));
+  return switch (ref.watch(accountsProvider)) {
+    AsyncError(:final error, :final stackTrace) => AsyncError(
+      error,
+      stackTrace,
+    ),
+    _ => const AsyncLoading(),
+  };
+}
+
+/// Every account's rows in a month, for the Accounts tab and the widget. The
+/// other tabs must use [transactionsProvider].
+final everyAccountMonthProvider = StreamProvider.autoDispose
+    .family<List<TransactionRow>, String>(
+      (ref, month) => ref
+          .watch(databaseProvider)
+          .watchTransactions(
+            Period.forMonthKey(month, ref.watch(salaryDayProvider).value),
+          ),
+    );
+
+/// Every account's rows; the four tabs must use [allTransactionsProvider].
+final everyAccountProvider = StreamProvider<List<TransactionRow>>(
   (ref) => ref.watch(databaseProvider).watchAllTransactions(),
+);
+
+/// The current account's rows in a month.
+final transactionsProvider = Provider.autoDispose
+    .family<AsyncValue<List<TransactionRow>>, String>(
+      (ref, month) =>
+          _ofCurrent(ref, ref.watch(everyAccountMonthProvider(month))),
+    );
+
+/// The current account's rows.
+final allTransactionsProvider = Provider<AsyncValue<List<TransactionRow>>>(
+  (ref) => _ofCurrent(ref, ref.watch(everyAccountProvider)),
 );
 
 final salaryDayProvider = StreamProvider<int?>(
   (ref) => ref.watch(databaseProvider).watchSalaryDay(),
 );
 
-final salaryAmountsProvider = StreamProvider<Map<String?, int>>(
+/// Each account's salary, by account id.
+final everySalaryProvider = StreamProvider<Map<int, Map<String?, int>>>(
   (ref) => ref.watch(databaseProvider).watchSalaryAmounts(),
 );
 
-final budgetAmountsProvider = StreamProvider<Map<int, Map<String?, int>>>(
-  (ref) => ref.watch(databaseProvider).watchBudgetAmounts(),
+/// [account]'s salary by month; a savings account has none (SPEC 5.20).
+Map<String?, int> salaryOf(
+  Account? account,
+  Map<int, Map<String?, int>> salaries,
+) => account?.kind == AccountKind.salary
+    ? salaries[account!.id] ?? const {}
+    : const {};
+
+/// The current account's salary by month.
+final salaryAmountsProvider = Provider<AsyncValue<Map<String?, int>>>((ref) {
+  final account = ref.watch(currentAccountProvider);
+  return ref
+      .watch(everySalaryProvider)
+      .whenData((salaries) => salaryOf(account, salaries));
+});
+
+final _everyBudgetProvider =
+    StreamProvider<Map<int, Map<int, Map<String?, int>>>>(
+      (ref) => ref.watch(databaseProvider).watchBudgetAmounts(),
+    );
+
+/// The current account's limits by category id and month.
+final budgetAmountsProvider = Provider<AsyncValue<Map<int, Map<String?, int>>>>(
+  (ref) {
+    final id = ref.watch(currentAccountProvider.select((a) => a?.id));
+    return ref
+        .watch(_everyBudgetProvider)
+        .whenData((budgets) => budgets[id] ?? const {});
+  },
 );
 
 /// Null until a month is chosen, which means the current one.
@@ -199,7 +229,7 @@ final inboxDrainProvider = Provider<Future<void> Function()>((ref) {
           .whenComplete(() => running = null);
 });
 
-/// The current period's widget_summary.json, null until the data has loaded.
+/// The default account's current period as widget_summary.json, null until the data has loaded.
 /// Rebuilds on any change to what it reads; the app also refreshes it on resume,
 /// when the period may have rolled over.
 final widgetSummaryProvider = Provider<String?>((ref) {
@@ -207,17 +237,25 @@ final widgetSummaryProvider = Provider<String?>((ref) {
   if (!salaryDay.hasValue) return null;
   final now = DateTime.now();
   final month = Period.containing(now, salaryDay.value).key;
-  final rows = ref.watch(salaryTransactionsProvider(month)).value;
-  final salaries = ref.watch(salaryAmountsProvider).value;
+  final rows = ref.watch(everyAccountMonthProvider(month)).value;
+  final salaries = ref.watch(everySalaryProvider).value;
   final categories = ref.watch(categoriesProvider).value;
-  final defaultAccount = ref.watch(defaultAccountIdProvider);
+  final defaultId = ref.watch(defaultAccountIdProvider).value;
+  final account = ref
+      .watch(accountsProvider)
+      .value
+      ?.where((a) => a.id == defaultId)
+      .firstOrNull;
   if (rows == null ||
       salaries == null ||
       categories == null ||
-      !defaultAccount.hasValue) {
+      account == null) {
     return null;
   }
-  final debits = rows.where((r) => r.type == TransactionType.debit);
+  final debits = rowsOf(
+    rows,
+    account.id,
+  ).where((r) => r.type == TransactionType.debit);
   final period = Period.forMonthKey(month, salaryDay.value);
   return widgetSummaryJson(
     month: month,
@@ -237,10 +275,7 @@ final widgetSummaryProvider = Provider<String?>((ref) {
       ).take(4))
         (id: c.id, name: c.name, emoji: c.emoji),
     ],
-    salary: resolveAmount(salaries, month),
-    quickAddCounts: !(ref.watch(accountsProvider).value ?? const []).any(
-      (a) => a.id == defaultAccount.value && a.kind == AccountKind.savings,
-    ),
+    salary: resolveAmount(salaryOf(account, salaries), month),
     categories: {
       for (final c in categories) c.id: (name: c.name, color: c.color),
     },
@@ -267,10 +302,15 @@ final categoriesPublisherProvider = Provider<Future<void> Function(String)>(
   (ref) => publishCategories,
 );
 
-/// Recent distinct names or notes for this type, most recent first (SPEC 5.18).
+/// An account's recent distinct names or notes for this type, most recent first
+/// (SPEC 5.18, 5.20).
 final recentTextsProvider = StreamProvider.autoDispose
-    .family<List<String>, ({TransactionType type, bool notes})>(
+    .family<List<String>, ({TransactionType type, bool notes, int? accountId})>(
       (ref, key) => ref
           .watch(databaseProvider)
-          .watchRecentTexts(key.type, notes: key.notes),
+          .watchRecentTexts(
+            key.type,
+            notes: key.notes,
+            accountId: key.accountId,
+          ),
     );

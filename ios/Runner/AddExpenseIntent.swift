@@ -45,7 +45,7 @@ struct AddExpenseIntent: AppIntent {
       type: expense ? "debit" : "credit", amountPaise: paise, categoryId: picked?.id,
       name: trimmed.isEmpty ? nil : trimmed, to: Inbox.url())
 
-    let remaining = WidgetSummary.remainingPaise(afterSpending: expense ? paise : 0)
+    let remaining = WidgetSummary.remainingPaise().map { expense ? $0 - paise : $0 }
     return .result(
       view: QuickAddCard(
         expense: expense, paise: paise, category: picked?.title,
@@ -105,16 +105,14 @@ struct CategoryQuery: EntityQuery {
 }
 
 enum WidgetSummary {
-  /// A quick add into a savings account leaves the salary as it was (SPEC 5.20).
-  static func remainingPaise(afterSpending paise: Int) -> Int? {
+  static func remainingPaise() -> Int? {
     guard
       let url = try? Inbox.url().deletingLastPathComponent()
         .appendingPathComponent("widget_summary.json"),
       let data = try? Data(contentsOf: url),
-      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let remaining = json["remaining_paise"] as? Int
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return nil }
-    return json["quick_add_counts"] as? Bool ?? true ? remaining - paise : remaining
+    return json["remaining_paise"] as? Int
   }
 }
 

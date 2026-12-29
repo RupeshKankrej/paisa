@@ -2,37 +2,43 @@
 
 ## Phase 15: Accounts (2026-12-29)
 
-Status: built on branch `phase-15-accounts` (from `phase-14-polish` plus the spec commit), not merged or pushed, not installed on the iPhone. SPEC 5.20.
+Status: built on branch `phase-15-accounts` (from `phase-14-polish` plus the spec commit), not merged or pushed. SPEC 5.20. **The first build (9829f26, schema 6) is on the iPhone; the second, with separate accounts (schema 7), is not installed.**
+
+Rupesh tried the first build and asked for accounts to be fully separate, not one shared view with a filter. The second build does that and removes the first one's All accounts filter.
 
 ### What was built
-- **Data:** `accounts` table and `transactions.account_id`, schema 6. The upgrade makes one salary account, "Salary account", with the last 4 digits most rows carry, as the default, and puts every row in it. New installs get the same account. A schema 5 backup is upgraded the same way on restore.
-- **Routing:** a bank message goes to the account with its last 4 digits, archived or not, else to the default. Quick add, the add sheet and CSV rows with an unknown account go to the default.
-- **Accounts tab:** list with emoji, name, kind and digits; what is left this month (salary) or was spent this month (savings); add, edit, hold and drag to reorder. The sheet offers Delete for an account with no transactions, Archive for one with some, neither for the default, and Make default for the others. Giving an account digits that are already on rows elsewhere offers to move those rows.
-- **Account chip** in the add/edit sheet, in the "A/c 0000" chip's place next to Name, with two or more accounts. **All accounts** chip on Activity and Summary, one filter for both, back to all on the next launch.
-- **Salary accounts only:** Budget, limits, the budget pie on Analytics, "left of" and "Over salary" on Summary, and the widget. Everything else counts all accounts.
-- **Exports:** account names in CSV, Excel (last column) and the AI report, which also masks an account's digits if they are in its name; the table in JSON. The Excel Summary and the AI report measure salary and limits on salary accounts, and show savings spending apart.
+- **Data:** `accounts`, and `account_id` on transactions (schema 6), then on `salary` and `budgets` (schema 7). From schema 5 or older every row goes into one "Salary account", the default. From 6 the shared salary and limits go to the default account, or to the first salary account if the default is a savings one. Backups of any of these restore.
+- **One current account** (`current_account` setting), remembered across launches. `transactionsProvider`, `allTransactionsProvider`, `salaryAmountsProvider` and `budgetAmountsProvider` return only its data, so the four tabs cannot mix accounts. Only the Accounts tab, the widget and the exports read the `everyAccount…` ones.
+- **Switcher:** the current account's emoji and name in the top bar of Activity, Summary, Budget and Analytics, with two or more accounts. On the Accounts tab a tap makes an account current, which is marked, and the pencil edits it.
+- **Salary and limits per account.** Settings → Salary names the account. A savings account's Budget shows what was spent and its own limits, with no salary or cap.
+- **Add sheet:** starts on the current account; saving to another one switches to it. Recent names and notes follow the sheet's account. Widget add links start on the default account.
+- **Routing:** a bank message goes to the account with its last 4 digits, archived or not, else to the default. Quick add, the widget and CSV rows with an unknown account use the default.
+- **Accounts tab:** add, edit, hold and drag to reorder; Delete for an account with no transactions, Archive for one with some, neither for the default; Make default. Giving an account digits that are on rows elsewhere offers to move those rows.
+- **Exports:** account names in CSV, Excel (last column) and the AI report, which masks an account's digits if they are in its name. Excel's Summary has a section per account, and the AI report a row per account and month.
 
 ### Decisions
-- With two or more salary accounts each shows the same "left, shared", as the salary is one figure for all of them. With no salary set, a salary account shows what was spent.
-- On Summary a category with savings spending shows "₹2,345.50 of ₹8,000.00" by its limit bar, as the amount beside it covers all accounts. With the filter on a savings account the salary line and limits are hidden.
-- `widget_summary.json` has a new `quick_add_counts`: the quick-add card must not lower "left this month" when the default account is savings.
+- Archiving or deleting the current account goes back to the default one. An archived account can still be tapped on the Accounts tab to look at its rows.
+- With no salary set, a salary account shows what was spent.
+- Deleting an account, which must have no transactions, also deletes its salary and limits.
 
 ### Checks
-- `flutter analyze`: no issues. `flutter test`: 293 passed, 27 of them new; 3 skipped, as they need the private Quanto file.
-- `test/fixtures/schema_5.sql` is a database the Phase 14 code wrote, with sample rows. Every amount that code showed on Activity, Summary, Budget and Analytics for two months was recorded, one of them over salary, and the upgraded app shows the same ones (`test/accounts_migration_test.dart`).
-- Rendered with sample data in light and dark: iPhone SE, 15 and Pro Max sizes, and SE and 15 at 1.35x text. No chip overlaps the amount.
-- The iOS app builds for the simulator, which covers the Swift change. It was not run there or on the iPhone.
+- `flutter analyze`: no issues. `flutter test`: 304 passed, 38 of them new in this phase; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_5.sql` and `schema_6.sql` are databases the Phase 14 and first Phase 15 builds wrote, with sample rows; the second adds a savings account. Every amount Phase 14 showed on the four tabs for two months was recorded. After either upgrade the first account shows exactly those, and the savings account only its own (`test/accounts_migration_test.dart`).
+- A test gives two accounts different names, amounts, categories and limits, and searches all text on the four tabs and the day sheet of each for anything of the other.
+- Rendered with sample data in light and dark: both accounts on all four tabs, the switcher and the Accounts tab, on iPhone SE and 15, at normal and 1.35x text.
+- The iOS app builds for the simulator. It was not run there, and this build was not run on the iPhone.
 
 ### What to verify on the device
-1. Back up first (Settings → Backup), then install in place. Every total is as before, and Accounts shows one salary account with your digits.
-2. Add a savings account with the emoji keyboard, then add an expense to it: Budget does not change, Activity does.
-3. Hold and drag an account; tap All accounts on Activity and Summary.
-4. Quick add by Back Tap lands in the default account.
+1. Back up first (Settings → Backup), then install in place. The first account's figures are as before, less any rows of other accounts, and it has the salary and limits.
+2. Switch account from the top bar of each tab, close and reopen Paisa: it is on the same account.
+3. The savings account's Budget has no salary; set a limit there and check the salary account's limits did not change.
+4. Add an expense to the other account with the chip: Paisa moves to that account and shows it.
+5. Quick add by Back Tap lands in the default account, which the widget shows.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-29, in place with `devicectl`, with Phase 14; Rupesh made a backup first. It launched and stayed open; the data was not read or copied, so the totals are for Rupesh to check. The profiles expire on 2027-01-05.
+- The first build (schema 6) was installed on the iPhone 15 on 2026-12-29, in place with `devicectl`, with Phase 14; Rupesh made a backup first. It launched and stayed open; the data was not read or copied, so the totals are for Rupesh to check. The profiles expire on 2027-01-05.
 - Which bank the second account is with. Until sample messages exist, only HDFC messages are read, and other accounts are filled by hand.
-- On an iPhone SE "Savings account" is cut to "Savings acco…" beside its amount.
+- On an iPhone SE the Accounts tab cuts a name like "Savings account" by a few letters.
 
 ## Phase 14: Polish (2026-12-29)
 

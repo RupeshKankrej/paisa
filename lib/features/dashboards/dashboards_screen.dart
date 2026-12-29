@@ -69,7 +69,7 @@ class DashboardsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
-      appBar: tabAppBar(title: const SizedBox.shrink()),
+      appBar: tabAppBar(),
       floatingActionButton: const AddFab(),
       body: ListView(
         padding: listClearance(context),
@@ -940,7 +940,7 @@ class _BudgetPieCard extends ConsumerWidget {
       child: _ChartCard(
         title: 'Budget',
         subtitle: MonthKey.label(month),
-        rows: ref.watch(salaryTransactionsProvider(month)),
+        rows: ref.watch(transactionsProvider(month)),
         child: (rows) {
           final categories = ref.watch(categoriesProvider).value ?? const [];
           final budgets = ref.watch(budgetAmountsProvider).value ?? const {};
@@ -968,8 +968,10 @@ class _BudgetPieCard extends ConsumerWidget {
                   style: TextStyle(color: context.palette.debit),
                 ),
               if (pie.isEmpty)
-                const _EmptyChart(
-                  'Set a salary or category limits to see this chart.',
+                _EmptyChart(
+                  ref.watch(currentAccountProvider)?.kind == AccountKind.savings
+                      ? 'Set category limits to see this chart.'
+                      : 'Set a salary or category limits to see this chart.',
                 )
               else ...[
                 SizedBox(

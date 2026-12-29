@@ -110,8 +110,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
       content: Text(
         '${count == 1 ? 'One bank message' : '$count bank messages'} from '
         'A/c $last4 ${count == 1 ? 'is' : 'are'} in another account.'
-        '${_kind == AccountKind.savings ? ' In a savings account they do not '
-                  'count in Budget.' : ''}',
+        ' Moved, they show only in this one.',
       ),
       actions: [
         TextButton(
@@ -181,12 +180,9 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
                   for (final (kind, detail) in const [
                     (
                       AccountKind.salary,
-                      'Works month to month and counts in Budget.',
+                      'Works month to month against a salary.',
                     ),
-                    (
-                      AccountKind.savings,
-                      'Kept apart from your salary and Budget.',
-                    ),
+                    (AccountKind.savings, 'Money set aside, with no salary.'),
                   ])
                     _KindTile(
                       label: kindLabel(kind),
@@ -264,7 +260,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
 
   /// Archive with transactions, Delete without, neither for the default.
   List<Widget>? _removal(Account account) {
-    final used = (ref.watch(allTransactionsProvider).value ?? const []).any(
+    final used = (ref.watch(everyAccountProvider).value ?? const []).any(
       (r) => r.accountId == account.id,
     );
     if (ref.watch(defaultAccountIdProvider).value == account.id) return null;

@@ -49,10 +49,11 @@ class Accounts extends Table {
 
 // COALESCE because SQLite treats NULLs as distinct: allows one default row only.
 @TableIndex.sql(
-  "CREATE UNIQUE INDEX budgets_category_month ON budgets (category_id, COALESCE(month, ''))",
+  "CREATE UNIQUE INDEX budgets_category_month ON budgets (account_id, category_id, COALESCE(month, ''))",
 )
 class Budgets extends Table {
   IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().references(Accounts, #id)();
   IntColumn get categoryId => integer().references(Categories, #id)();
   TextColumn get month => text().nullable()();
   IntColumn get amountPaise => integer()();
@@ -60,10 +61,11 @@ class Budgets extends Table {
 
 @DataClassName('SalaryRow')
 @TableIndex.sql(
-  "CREATE UNIQUE INDEX salary_month ON salary (COALESCE(month, ''))",
+  "CREATE UNIQUE INDEX salary_month ON salary (account_id, COALESCE(month, ''))",
 )
 class Salary extends Table {
   IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().references(Accounts, #id)();
   TextColumn get month => text().nullable()();
   IntColumn get amountPaise => integer()();
 }
@@ -103,9 +105,9 @@ class IngestLog extends Table {
   tables: [
     TrackedSenders,
     Categories,
+    Accounts,
     Budgets,
     Salary,
-    Accounts,
     Transactions,
     IngestLog,
     Settings,
@@ -116,7 +118,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -176,6 +178,7 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 5) await moveSmsPartyToNote();
       if (from < 6) await _addFirstAccount();
+      if (from < 7) await _giveSalaryAndLimitsAnAccount(m);
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -202,6 +205,38 @@ class AppDatabase extends _$AppDatabase {
     );
     await customStatement('UPDATE transactions SET account_id = ?', [id]);
     await setSetting(_defaultAccountKey, '$id');
+  }
+
+  /// SPEC 5.20: salary and limits were one set for every account. They stay with
+  /// the default account, or the first salary account if that is a savings one.
+  Future<void> _giveSalaryAndLimitsAnAccount(Migrator m) async {
+    final fallback = await defaultAccountId();
+    final owner = await customSelect(
+      'SELECT id FROM accounts '
+      "ORDER BY kind = 'salary' DESC, id = ? DESC, is_archived, sort_order "
+      'LIMIT 1',
+      variables: [Variable(fallback)],
+    ).getSingle();
+    final id = Constant(owner.read<int>('id'));
+    // Without the account they would refuse a second account's rows.
+    await customStatement('DROP INDEX budgets_category_month');
+    await customStatement('DROP INDEX salary_month');
+    await m.alterTable(
+      TableMigration(
+        budgets,
+        newColumns: [budgets.accountId],
+        columnTransformer: {budgets.accountId: id},
+      ),
+    );
+    await m.alterTable(
+      TableMigration(
+        salary,
+        newColumns: [salary.accountId],
+        columnTransformer: {salary.accountId: id},
+      ),
+    );
+    await m.createIndex(budgetsCategoryMonth);
+    await m.createIndex(salaryMonth);
   }
 
   /// SPEC 5.18: the party moves from name to note, unless the user renamed the
@@ -232,17 +267,19 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
-  /// Distinct non-blank names (or notes) on rows of [type], most recent first.
+  /// Distinct non-blank names (or notes) on an account's rows of [type], most
+  /// recent first.
   Stream<List<String>> watchRecentTexts(
     TransactionType type, {
     required bool notes,
+    required int? accountId,
   }) {
     final column = notes ? 'note' : 'counterparty';
     return customSelect(
       'SELECT $column AS v FROM transactions '
-      "WHERE type = ? AND TRIM(COALESCE($column, '')) <> '' "
+      "WHERE type = ? AND account_id = ? AND TRIM(COALESCE($column, '')) <> '' "
       'GROUP BY $column ORDER BY MAX(occurred_at) DESC, MAX(id) DESC',
-      variables: [Variable.withString(type.name)],
+      variables: [Variable.withString(type.name), Variable(accountId)],
       readsFrom: {transactions},
     ).watch().map((rows) => [for (final r in rows) r.read<String>('v')]);
   }
@@ -340,54 +377,73 @@ class AppDatabase extends _$AppDatabase {
           SettingsCompanion.insert(key: key, value: value),
         );
 
-  /// Amounts by month; the null key is the default.
-  Stream<Map<String?, int>> watchSalaryAmounts() =>
-      select(salary)
-          .watch()
-          .map((rows) => {for (final row in rows) row.month: row.amountPaise});
-
-  /// A null [month] is the default; null [paise] removes the row.
-  Future<void> setSalary(String? month, int? paise) => transaction(() async {
-    await (delete(salary)..where(
-          (s) => month == null ? s.month.isNull() : s.month.equals(month),
-        ))
-        .go();
-    if (paise != null) {
-      await into(
-        salary,
-      ).insert(SalaryCompanion.insert(month: Value(month), amountPaise: paise));
-    }
-  });
-
-  /// Amounts by month for each category id; the null key is the default.
-  Stream<Map<int, Map<String?, int>>> watchBudgetAmounts() =>
-      select(budgets).watch().map((rows) {
+  /// Amounts by month for each account id; the null key is the default.
+  Stream<Map<int, Map<String?, int>>> watchSalaryAmounts() =>
+      select(salary).watch().map((rows) {
         final amounts = <int, Map<String?, int>>{};
         for (final row in rows) {
-          (amounts[row.categoryId] ??= {})[row.month] = row.amountPaise;
+          (amounts[row.accountId] ??= {})[row.month] = row.amountPaise;
         }
         return amounts;
       });
 
   /// A null [month] is the default; null [paise] removes the row.
-  Future<void> setBudget(int categoryId, String? month, int? paise) =>
+  Future<void> setSalary(int account, String? month, int? paise) =>
       transaction(() async {
-        await (delete(budgets)..where(
-              (b) =>
-                  b.categoryId.equals(categoryId) &
-                  (month == null ? b.month.isNull() : b.month.equals(month)),
+        await (delete(salary)..where(
+              (s) =>
+                  s.accountId.equals(account) &
+                  (month == null ? s.month.isNull() : s.month.equals(month)),
             ))
             .go();
         if (paise != null) {
-          await into(budgets).insert(
-            BudgetsCompanion.insert(
-              categoryId: categoryId,
+          await into(salary).insert(
+            SalaryCompanion.insert(
+              accountId: account,
               month: Value(month),
               amountPaise: paise,
             ),
           );
         }
       });
+
+  /// Amounts by month, for each category id, for each account id; the null key is
+  /// the default.
+  Stream<Map<int, Map<int, Map<String?, int>>>> watchBudgetAmounts() =>
+      select(budgets).watch().map((rows) {
+        final amounts = <int, Map<int, Map<String?, int>>>{};
+        for (final row in rows) {
+          ((amounts[row.accountId] ??= {})[row.categoryId] ??= {})[row.month] =
+              row.amountPaise;
+        }
+        return amounts;
+      });
+
+  /// A null [month] is the default; null [paise] removes the row.
+  Future<void> setBudget(
+    int account,
+    int categoryId,
+    String? month,
+    int? paise,
+  ) => transaction(() async {
+    await (delete(budgets)..where(
+          (b) =>
+              b.accountId.equals(account) &
+              b.categoryId.equals(categoryId) &
+              (month == null ? b.month.isNull() : b.month.equals(month)),
+        ))
+        .go();
+    if (paise != null) {
+      await into(budgets).insert(
+        BudgetsCompanion.insert(
+          accountId: account,
+          categoryId: categoryId,
+          month: Value(month),
+          amountPaise: paise,
+        ),
+      );
+    }
+  });
 
   /// Returns the existing category if the name is taken for that type, so a
   /// double tap on a quick add cannot create two.
@@ -474,6 +530,13 @@ class AppDatabase extends _$AppDatabase {
     return int.tryParse(row?.value ?? '');
   }
 
+  /// The account the tabs show; null means the default.
+  Stream<int?> watchCurrentAccountId() =>
+      watchSetting(_currentAccountKey).map((v) => int.tryParse(v ?? ''));
+
+  Future<void> setCurrentAccount(int id) =>
+      setSetting(_currentAccountKey, '$id');
+
   /// The account a bank message belongs to (SPEC 5.20), archived or not: its
   /// rows must not turn up in another account's figures.
   Future<int?> accountForMessage(String last4, Bank bank) async {
@@ -559,22 +622,30 @@ class AppDatabase extends _$AppDatabase {
   /// The default account cannot be archived or deleted (SPEC 5.20).
   Future<void> setAccountArchived(int id, bool archived) =>
       transaction(() async {
-        if (archived) await _refuseDefault(id);
+        if (archived) await _putAway(id);
         await (update(accounts)..where((a) => a.id.equals(id))).write(
           AccountsCompanion(isArchived: Value(archived)),
         );
       });
 
   /// Only for an account with no transactions; the foreign key refuses others.
+  /// Its salary and limits go with it.
   Future<void> deleteAccount(int id) => transaction(() async {
-    await _refuseDefault(id);
+    await _putAway(id);
+    await (delete(salary)..where((s) => s.accountId.equals(id))).go();
+    await (delete(budgets)..where((b) => b.accountId.equals(id))).go();
     await (delete(accounts)..where((a) => a.id.equals(id))).go();
   });
 
-  Future<void> _refuseDefault(int id) async {
+  /// The tabs go back to the default account if they were showing this one.
+  Future<void> _putAway(int id) async {
     if (await defaultAccountId() == id) {
       throw StateError('The default account must stay.');
     }
+    await (delete(settings)..where(
+          (s) => s.key.equals(_currentAccountKey) & s.value.equals('$id'),
+        ))
+        .go();
   }
 
   /// Null means all categories. Kept across launches until cleared (SPEC 5.14).
@@ -605,6 +676,7 @@ class AppDatabase extends _$AppDatabase {
 
 const _salaryDayKey = 'salary_day';
 const _defaultAccountKey = 'default_account';
+const _currentAccountKey = 'current_account';
 const _categoryFilterKey = 'category_filter';
 
 final _seedSender = TrackedSendersCompanion.insert(

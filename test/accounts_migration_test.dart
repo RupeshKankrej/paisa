@@ -22,6 +22,9 @@ import 'package:paisa/main.dart';
 /// A database the Phase 14 app wrote, with sample rows.
 final _schema5 = File('test/fixtures/schema_5.sql').readAsStringSync();
 
+/// The same after the first Phase 15 build, with a savings account added.
+final _schema6 = File('test/fixtures/schema_6.sql').readAsStringSync();
+
 /// Every amount the Phase 14 app (schema 5) showed for that database on each
 /// tab, for November and then October 2026. Recorded by running this test on it.
 const _before = <String, List<String>>{
@@ -168,19 +171,23 @@ void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late AppDatabase db;
 
+  AppDatabase opened(String sql) => AppDatabase(
+    DatabaseConnection(
+      NativeDatabase.memory(setup: (raw) => raw.execute(sql)),
+      closeStreamsSynchronously: true,
+    ),
+  );
+
   setUp(() {
     router.go('/expenses');
-    db = AppDatabase(
-      DatabaseConnection(
-        NativeDatabase.memory(setup: (raw) => raw.execute(_schema5)),
-        closeStreamsSynchronously: true,
-      ),
-    );
+    db = opened(_schema5);
   });
   tearDown(() => db.close());
 
-  testWidgets('every total on every tab is what schema 5 showed', (
-    tester,
+  /// Every amount on the four tabs, for November and then October 2026.
+  Future<Map<String, List<String>>> amountsOf(
+    WidgetTester tester,
+    AppDatabase db,
   ) async {
     Future<void> settle() async {
       await tester.runAsync(
@@ -235,7 +242,92 @@ void main() {
         ];
       }
     }
-    expect(seen, _before);
+    return seen;
+  }
+
+  testWidgets('every total on every tab is what schema 5 showed', (
+    tester,
+  ) async {
+    expect(await amountsOf(tester, db), _before);
+  });
+
+  // The phone has schema 6. Its second account's rows were in these totals.
+  testWidgets('from schema 6, the first account has only its own amounts', (
+    tester,
+  ) async {
+    final v6 = opened(_schema6);
+    addTearDown(v6.close);
+    expect(await amountsOf(tester, v6), _before);
+  });
+
+  testWidgets('from schema 6, the second account has only its own', (
+    tester,
+  ) async {
+    final v6 = opened(_schema6);
+    addTearDown(v6.close);
+    await v6.setCurrentAccount(2);
+    final seen = await amountsOf(tester, v6);
+    expect(seen['Activity 2026-11'], [
+      '₹1,665.00', // 777 + 888
+      '₹888', // the chart's top
+      '+₹555',
+      '+₹555',
+      '₹888',
+      '₹888',
+      '₹777',
+      '₹777',
+    ]);
+    expect(seen['Budget 2026-11'], ['₹1,665.00']); // no limits, no salary
+    expect(seen['Budget 2026-10'], ['₹666.00']);
+    final theirs = RegExp('salary|30,000|26,000|25,000|1,00,|30,549|4,100');
+    for (final MapEntry(key: tab, value: amounts) in seen.entries) {
+      expect(amounts.where((a) => a.contains(theirs)), isEmpty, reason: tab);
+    }
+  });
+
+  group('schema 6 to 7: salary and limits go to', () {
+    Future<void> expectOwner(String change, int owner) async {
+      final v6 = opened('$_schema6\n$change');
+      addTearDown(v6.close);
+      expect(await v6.watchSalaryAmounts().first, {
+        owner: {null: 10000000, '2026-11': 3000000},
+      });
+      expect(await v6.watchBudgetAmounts().first, {
+        owner: {
+          1: {null: 2600000},
+          2: {'2026-11': 100000},
+          3: {null: 400000},
+        },
+      });
+      final rows = await v6.select(v6.transactions).get();
+      expect(rows.where((r) => r.accountId == 1), hasLength(10));
+      expect(rows.where((r) => r.accountId == 2), hasLength(4));
+      // Now a second account can have its own.
+      final other = 3 - owner;
+      await v6.setSalary(other, null, 1);
+      await v6.setBudget(other, 1, null, 2);
+      await v6.setBudget(owner, 1, null, 3);
+      final budgets = await v6.watchBudgetAmounts().first;
+      expect(budgets[other]![1], {null: 2});
+      expect(budgets[owner]![1], {null: 3});
+    }
+
+    test('the default salary account', () => expectOwner('', 1));
+    test(
+      'the salary account when the default is a savings one',
+      () => expectOwner(
+        "UPDATE settings SET value = '2' WHERE key = 'default_account';",
+        1,
+      ),
+    );
+    test(
+      'the default one of two salary accounts',
+      () => expectOwner(
+        "UPDATE accounts SET kind = 'salary';"
+        "UPDATE settings SET value = '2' WHERE key = 'default_account';",
+        2,
+      ),
+    );
   });
 
   /// One salary account, the default, with the digits most rows carry and every
@@ -270,39 +362,55 @@ void main() {
     expect(await empty.defaultAccountId(), account.id);
   });
 
-  test('a schema 5 backup restores over accounts made since', () async {
-    final dir = Directory.systemTemp.createTempSync('paisa_v5');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    // Written by raw SQL, so it is still schema 5 when it is restored.
-    final backup = '${dir.path}/backup.sqlite';
-    final raw = NativeDatabase(
-      File(backup),
-      setup: (raw) => raw.execute(_schema5),
-    );
-    await raw.ensureOpen(_NoMigration());
-    await raw.close();
+  for (final (version, sql) in [(5, _schema5), (6, _schema6)]) {
+    test(
+      'a schema $version backup restores over accounts made since',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('paisa_restore');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        // Written by raw SQL, so it is still that schema when it is restored.
+        final backup = '${dir.path}/backup.sqlite';
+        final raw = NativeDatabase(
+          File(backup),
+          setup: (raw) => raw.execute(sql),
+        );
+        await raw.ensureOpen(_NoMigration(version));
+        await raw.close();
 
-    final live = AppDatabase(NativeDatabase.memory());
-    addTearDown(live.close);
-    final savings = await live.saveAccount(
-      name: 'Savings',
-      kind: AccountKind.savings,
-      emoji: '🏦',
-      color: 1,
-      last4: '1111',
+        final live = AppDatabase(NativeDatabase.memory());
+        addTearDown(live.close);
+        final savings = await live.saveAccount(
+          name: 'Savings',
+          kind: AccountKind.savings,
+          emoji: '🏦',
+          color: 1,
+          last4: '1111',
+        );
+        await live.setDefaultAccount(savings);
+        await live.setCurrentAccount(savings);
+        await live.setBudget(savings, 1, null, 5);
+        final work = '${dir.path}/work.sqlite';
+        final count = version == 5 ? 10 : 14;
+        expect(await prepareRestore(backup, work, live.schemaVersion), count);
+        await applyRestore(live, work);
+        if (version == 5) await expectUpgraded(live);
+        expect(await live.watchCurrentAccountId().first, isNull);
+        expect((await live.watchSalaryAmounts().first).keys, [1]);
+        expect((await live.watchBudgetAmounts().first).keys, [1]);
+        expect(
+          await live.customSelect('PRAGMA foreign_key_check').get(),
+          isEmpty,
+        );
+      },
     );
-    await live.setDefaultAccount(savings);
-    final work = '${dir.path}/work.sqlite';
-    expect(await prepareRestore(backup, work, live.schemaVersion), 10);
-    await applyRestore(live, work);
-    await expectUpgraded(live);
-    expect(await live.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
-  });
+  }
 }
 
 class _NoMigration extends QueryExecutorUser {
+  _NoMigration(this.schemaVersion);
+
   @override
-  int get schemaVersion => 5;
+  final int schemaVersion;
 
   @override
   Future<void> beforeOpen(QueryExecutor executor, OpeningDetails details) =>

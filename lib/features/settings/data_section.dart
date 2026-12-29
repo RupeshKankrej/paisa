@@ -210,7 +210,6 @@ class DataActions {
       if (answer != 'restore') return;
       await applyRestore(_db, work.path);
       ref.read(pickedMonthProvider.notifier).state = null;
-      ref.read(accountFilterProvider.notifier).state = null;
       ref.invalidate(cardMonthProvider);
       _say('Restored $count transactions');
     } on RestoreException catch (e) {

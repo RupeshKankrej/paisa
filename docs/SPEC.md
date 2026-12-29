@@ -91,9 +91,9 @@ paisa/
 | --- | --- | --- |
 | `tracked_senders` | id, label, match\_pattern, bank | Which messages to parse, e.g. `HDFC Bank` or sender `HDFCBK` |
 | `categories` | id, name, color, icon, sort\_order, is\_archived | Seeded with defaults (Food, Travel, Rent, Bills, Shopping, Health, Entertainment, Other); user can add/rename |
-| `budgets` | id, category\_id, month (nullable), amount\_paise | `month = NULL` is the default limit; a row with a month overrides it for that month |
-| `salary` | id, month (nullable), amount\_paise | Same override pattern as budgets |
-| `accounts` | id, name, kind (salary/savings), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived | Phase 15 (5.20). The default account's id is the `default_account` setting |
+| `budgets` | id, account\_id, category\_id, month (nullable), amount\_paise | `month = NULL` is the default limit; a row with a month overrides it for that month. Each account has its own (5.20) |
+| `salary` | id, account\_id, month (nullable), amount\_paise | Same override pattern as budgets. Salary accounts only |
+| `accounts` | id, name, kind (salary/savings), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived | Phase 15 (5.20). The default account's id is the `default_account` setting, the one the tabs show `current_account` |
 | `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
 | `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed) | Dedup store: fingerprint = SHA-256 of normalised raw text; also keeps `ref_no` when present |
 
@@ -105,7 +105,7 @@ paisa/
 | --- | --- | --- | --- |
 | `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense |
 | `categories.json` | Flutter app | `AddExpenseIntent` | `[{"id": 3, "name": "Food", "emoji": "🍔", "type": "expense"}, …]` in the user's sort order, archived ones left out; rewritten whenever categories change and on every launch |
-| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "quick_add_counts": true, "updated_at": "…"}`. Salary accounts only (5.20); `quick_add_counts` is false when the default account is savings, so the quick-add card leaves "left this month" as it was |
+| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account |
 
 The SQLite file itself stays private to the app in v1; the widget never opens the database.
 
@@ -130,7 +130,7 @@ Build in this order. Phase 0 is a spike that de-risks the only part we cannot co
 | 12. Polish + release | Share Extension, monthly Excel export (5.10) plus CSV/JSON, backup/restore of the SQLite file, app icon, TestFlight build | Installed from TestFlight; export produces a file openable in Numbers/Excel |
 | 13. Name/note + Quick add | SMS party goes into `note`, not the name; row title = name, else note (5.18); one-time migration of existing SMS rows; Name and Note as chips that expand in place into a field with a recent-values row above (5.18); `AddExpenseIntent` App Intent and App Shortcut, run from Shortcuts or Back Tap, with type, amount, category and name prompts and a result card (5.19); `categories.json` in the App Group | A new HDFC SMS lands with an empty name and the party in the note, and the row shows the note; typing a name shows the name instead; old SMS rows the user never renamed are migrated, renamed ones are left alone; tapping the Name chip expands it in place with recent names above it, picking one fills and collapses it, and the chip shows the text afterwards; a Back Tap double-tap on the lock screen adds an expense or an income without unlocking or opening the app, and it appears in Activity on the next launch with the chosen category of the right type |
 | 14. Polish | A review of every screen and ten agreed fixes, no redesign (see PROGRESS) | Every screen re-rendered in light and dark, small and large iPhone, large text, with no overflow; existing tests pass |
-| 15. Accounts | Several accounts of kind salary or savings (5.20): `accounts` table and `transactions.account_id` with a migration, the Accounts tab's list with add, edit, archive and reorder, an account chip in the add/edit sheet, an account filter, bank messages routed by last 4 digits, account names in the exports | After the upgrade every existing row is in one salary account and every total on every tab is unchanged; a second account can be added and used; a message with its last 4 digits lands in it; an old backup still restores |
+| 15. Accounts | Several accounts of kind salary or savings (5.20): `accounts` table and `transactions.account_id` with a migration, the Accounts tab's list with add, edit, archive and reorder, an account chip in the add/edit sheet, one current account that Activity, Summary, Budget and Analytics show, salary and limits per account, bank messages routed by last 4 digits, account names in the exports | After the upgrade every existing row is in one salary account and every total on every tab is unchanged; a second account can be added and used, and nothing of one account shows in another; a message with its last 4 digits lands in it; an old backup still restores |
 | 16. Balances | Running balances for savings, Set balance, transfers and the combined total (5.21); templates for the bank messages that fail today | A savings balance worked by hand over two months matches and does not reset; a transfer changes both accounts and no spending or income figure |
 | 17. Investments | Stocks and mutual funds with prices typed in (5.22), counted in the combined total | Units, invested amount, value and gain match a hand-worked example |
 | 18. Automatic prices | Daily mutual fund prices, and stock prices if a reliable free source exists (5.23) | Works offline with the last known prices and their date; nothing but fund or stock codes leaves the phone |
@@ -391,27 +391,29 @@ On iOS 26+, steps 3–5 may become one interactive snippet (category chips and S
 
 ### 5.20 Accounts (Phase 15)
 
-Agreed with Rupesh on 2026-12-29, with a sketch of the Accounts tab.
+Agreed with Rupesh on 2026-12-29, with a sketch of the Accounts tab. Changed the same day, after trying the first build on the iPhone: accounts are fully separate, not one view with a filter.
 
 **Kinds.** A **salary** account works month to month, as the whole app did before accounts. A **savings** account keeps a running balance that never resets (5.21, Phase 16). The user can add any number of either.
 
 **Data.** `accounts`: id, name, kind (`salary`/`savings`), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived. `transactions` gains `account_id`. The default account's id is a setting. Names are unique, case-insensitive; so is a last4 within a bank.
 
-**Migration.** Creates one salary account, "Salary account", with the last4 most rows carry, makes it the default and puts every existing row in it. No total on any tab may change. A backup from before accounts is upgraded the same way when restored.
+**Migration.** Creates one salary account, "Salary account", with the last4 most rows carry, makes it the default and puts every existing row in it. No total on any tab may change. Salary and category limits go to the default account, or to the first salary account if the default is a savings one. A backup from before is upgraded the same way when restored. (The first build, schema 6, had one shared salary and set of limits; schema 7 gives them an account.)
 
-**Which account a row gets.** The add sheet has an account chip, starting on the default account; it is hidden while there is only one. A bank message goes to the account with its last 4 digits, else to the default account. Quick add uses the default account. Adding an account whose last 4 digits are already on existing rows offers to move those rows to it.
+**Which account a row gets.** The add sheet has an account chip, starting on the current account; it is hidden while there is only one. Saving to another account makes that one current, so the row stays in view. A bank message goes to the account with its last 4 digits, else to the default account. Quick add and the widget's add links use the default account. Adding an account whose last 4 digits are already on existing rows offers to move those rows to it.
 
-**What counts where.** Activity, Summary and Analytics cover all accounts, with an "All accounts" filter chip on Activity and Summary when there are two or more. Everything measured against the salary covers salary accounts only: the Budget tab, category limits, "left of" and "Over salary" lines, and the widget. The salary stays one monthly figure for all salary accounts.
+**One account at a time.** The app has one current account, remembered across launches and starting on the default. Activity, Summary, Budget and Analytics show only that account: rows, totals, charts, the calendar and its day sheet, the uncategorised count, and recent names and notes. No view on those tabs mixes accounts. With two or more accounts the top bar of each names the current one and switches it. The category list, month boundary, selected month and category filter are shared.
 
-**Accounts tab.** A list of accounts with emoji, name, kind and last 4 digits. Until Phase 16 a salary account shows what is left this month and a savings account what was spent this month. Tap to edit, drag to reorder. An account with transactions can be archived, not deleted; the default account can be neither.
+**Salary and limits** belong to one account. Each salary account has its own salary, limits and "left this month"; Settings → Salary edits the current one's. A savings account has no salary: its Budget tab shows what was spent this month and its own optional limits, with no cap and no "left of" or "Over salary" line. The widget shows the default account.
 
-**Exports.** CSV, Excel and the AI report carry the account's name (never its digits in the AI report); JSON and backup carry the table. CSV import matches accounts by name and puts unknown ones in the default account.
+**Accounts tab.** The only place listing every account: emoji, name, kind and last 4 digits. Until Phase 16 a salary account shows what is left this month and a savings account what was spent this month. Tap to make it current, which is marked; the pencil edits; hold and drag to reorder. An account with transactions can be archived, not deleted; the default account can be neither. An archived account can still be tapped to look at its rows.
+
+**Exports.** CSV, Excel and the AI report carry the account's name (never its digits in the AI report); JSON and backup carry the table. Excel's month Summary and the AI report keep each account's salary, limits and spending apart. CSV import matches accounts by name and puts unknown ones in the default account.
 
 ### 5.21 Balances, transfers and the combined total (Phase 16)
 
 **Balance.** `balance_points`: account\_id, at, amount\_paise. A savings account's balance is its latest point plus credits, less debits, plus and less transfers after that point. It is always computed, never stored, so editing or deleting an old row corrects it. Adding a savings account asks for today's balance, the first point. **Set balance** adds another when the bank disagrees.
 
-**Transfers.** `transfers`: id, from\_account, to\_account, amount\_paise, occurred\_at, note. They are a table of their own, so no spending or income figure can pick them up. A bank message can be marked as a transfer; the matching message on the other account, if there is one, is joined to it. A transfer out of a salary account lowers what is left this month, on Budget too, shown on its own line and not as spending; otherwise the combined total would count that money twice.
+**Transfers.** `transfers`: id, from\_account, to\_account, amount\_paise, occurred\_at, note. They are a table of their own, so no spending or income figure can pick them up. A bank message can be marked as a transfer; the matching message on the other account, if there is one, is joined to it. A transfer out of a salary account lowers what is left this month, on Budget too, shown on its own line and not as spending; otherwise the combined total would count that money twice. Each account shows only its own side of a transfer (5.20).
 
 **Combined total.** The Accounts tab opens with one total: each savings balance, what is left this month in the salary accounts, and investments from Phase 17. The salary part starts again with each period, as it does on Budget, and is labelled "left this month". Below it, each account with its own figure.
 

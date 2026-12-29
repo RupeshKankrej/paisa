@@ -37,7 +37,6 @@ class BudgetScreen extends ConsumerWidget {
     final month = ref.watch(selectedMonthProvider);
     return Scaffold(
       appBar: tabAppBar(
-        title: const SizedBox.shrink(),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -56,7 +55,7 @@ class BudgetScreen extends ConsumerWidget {
       ),
       floatingActionButton: const AddFab(),
       body: ref
-          .watch(salaryTransactionsProvider(month))
+          .watch(transactionsProvider(month))
           .when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, _) =>
@@ -83,7 +82,12 @@ class BudgetScreen extends ConsumerWidget {
       // The ring's stroke reaches 12 past its box, which a scrolling list clips.
       padding: listClearance(context).copyWith(top: 12),
       children: [
-        MonthSwipe(child: _SalaryRing(spent: sumPaise(spend.values))),
+        MonthSwipe(
+          child: _SalaryRing(
+            account: ref.watch(currentAccountProvider),
+            spent: sumPaise(spend.values),
+          ),
+        ),
         const SizedBox(height: 24),
         if (limits.isEmpty)
           Padding(
@@ -136,12 +140,14 @@ class BudgetScreen extends ConsumerWidget {
 }
 
 /// The ring is the part of the salary left. Tapping the salary sets that
-/// period's override (SPEC 5.5).
+/// period's override (SPEC 5.5). A savings account has no salary, so its ring
+/// only holds what was spent (SPEC 5.20).
 class _SalaryRing extends ConsumerWidget {
-  const _SalaryRing({required this.spent});
+  const _SalaryRing({required this.account, required this.spent});
 
   static const _size = 280.0;
 
+  final Account? account;
   final int spent;
 
   Future<void> _editSalary(
@@ -165,7 +171,9 @@ class _SalaryRing extends ConsumerWidget {
       ],
     );
     if (result != null) {
-      await ref.read(databaseProvider).setSalary(month, result.single);
+      await ref
+          .read(databaseProvider)
+          .setSalary(account!.id, month, result.single);
     }
   }
 
@@ -176,6 +184,7 @@ class _SalaryRing extends ConsumerWidget {
     final salary = resolveAmount(amounts, month);
     final remaining = salary == null ? null : salary - spent;
     final over = remaining != null && remaining < 0;
+    final savings = account?.kind == AccountKind.savings;
     final caption = Theme.of(context).textTheme.bodySmall;
     return Center(
       child: SizedBox.square(
@@ -206,13 +215,18 @@ class _SalaryRing extends ConsumerWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const FittedBox(
+                  FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: MonthPicker(prefix: 'Left'),
+                    child: MonthPicker(prefix: savings ? 'Spent' : 'Left'),
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: remaining == null
+                    child: savings
+                        ? CountUpMoney(
+                            spent,
+                            style: Theme.of(context).textTheme.displaySmall,
+                          )
+                        : remaining == null
                         ? Text(
                             '—',
                             style: Theme.of(context).textTheme.displaySmall,
@@ -225,35 +239,36 @@ class _SalaryRing extends ConsumerWidget {
                                 ),
                           ),
                   ),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(AppRadii.chip),
-                    onTap: () => _editSalary(context, ref, month, amounts),
-                    child: Container(
-                      // An easy target, though the text is small.
-                      constraints: const BoxConstraints(minHeight: 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 4,
-                          children: [
-                            Text(
-                              salary == null
-                                  ? 'Set salary'
-                                  : 'of ${Money.format(salary)}',
-                              style: caption,
-                            ),
-                            Icon(
-                              Icons.edit_outlined,
-                              size: 12,
-                              color: context.palette.textSecondary,
-                            ),
-                          ],
+                  if (!savings)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(AppRadii.chip),
+                      onTap: () => _editSalary(context, ref, month, amounts),
+                      child: Container(
+                        // An easy target, though the text is small.
+                        constraints: const BoxConstraints(minHeight: 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 4,
+                            children: [
+                              Text(
+                                salary == null
+                                    ? 'Set salary'
+                                    : 'of ${Money.format(salary)}',
+                                style: caption,
+                              ),
+                              Icon(
+                                Icons.edit_outlined,
+                                size: 12,
+                                color: context.palette.textSecondary,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   if (over)
                     Text(
                       'Over salary by ${Money.format(-remaining)}',
@@ -356,6 +371,7 @@ class _AllocateSheetState extends ConsumerState<_AllocateSheet> {
   ) async {
     final edit = await showLimitKeypad(
       context,
+      account: ref.read(currentAccountProvider)!,
       category: category,
       month: month,
       salary: salary,
@@ -373,9 +389,10 @@ class _AllocateSheetState extends ConsumerState<_AllocateSheet> {
   Future<void> _confirm(String month) async {
     HapticFeedback.mediumImpact();
     final db = ref.read(databaseProvider);
+    final account = ref.read(currentAccountProvider)!.id;
     await db.transaction(() async {
       for (final MapEntry(key: id, value: edit) in _edits.entries) {
-        await saveLimit(db, id, month, edit);
+        await saveLimit(db, account, id, month, edit);
       }
     });
     if (mounted) Navigator.of(context).pop();
@@ -399,6 +416,8 @@ class _AllocateSheetState extends ConsumerState<_AllocateSheet> {
     };
     final allocated = sumPaise(limits.values.map((l) => l ?? 0));
     final total = salary ?? 0;
+    final savings =
+        ref.watch(currentAccountProvider)?.kind == AccountKind.savings;
     final caption = Theme.of(context).textTheme.bodySmall;
     final palette = context.palette;
     return Padding(
@@ -424,7 +443,11 @@ class _AllocateSheetState extends ConsumerState<_AllocateSheet> {
                 Row(
                   spacing: 12,
                   children: [
-                    Text('${wholePercentLabel(allocated, total)} set'),
+                    Text(
+                      savings
+                          ? 'Limits'
+                          : '${wholePercentLabel(allocated, total)} set',
+                    ),
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerRight,
@@ -441,18 +464,20 @@ class _AllocateSheetState extends ConsumerState<_AllocateSheet> {
                     ),
                   ],
                 ),
-                LinearProgressIndicator(
-                  value: spentFraction(allocated, total),
-                  color: AppColors.income,
-                  backgroundColor: palette.surfaceRaised,
-                ),
-                Text(
-                  salary == null
-                      ? 'No salary set'
-                      : '${Money.format(salary - allocated)} left to allocate',
-                  key: const Key('left-to-allocate'),
-                  style: caption,
-                ),
+                if (!savings) ...[
+                  LinearProgressIndicator(
+                    value: spentFraction(allocated, total),
+                    color: AppColors.income,
+                    backgroundColor: palette.surfaceRaised,
+                  ),
+                  Text(
+                    salary == null
+                        ? 'No salary set'
+                        : '${Money.format(salary - allocated)} left to allocate',
+                    key: const Key('left-to-allocate'),
+                    style: caption,
+                  ),
+                ],
               ],
             ),
           ),
@@ -483,7 +508,10 @@ class _AllocateSheetState extends ConsumerState<_AllocateSheet> {
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              Pill(wholePercentLabel(limits[c.id] ?? 0, total)),
+                              if (!savings)
+                                Pill(
+                                  wholePercentLabel(limits[c.id] ?? 0, total),
+                                ),
                             ],
                           ),
                         ),

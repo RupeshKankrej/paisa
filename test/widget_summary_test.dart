@@ -37,7 +37,6 @@ void main() {
       ],
       'daily_spent_paise': <int>[],
       'quick_categories': <Object>[],
-      'quick_add_counts': true,
       'updated_at': '2026-10-31T12:00:00.000Z',
     });
   });
@@ -132,7 +131,7 @@ void main() {
     expect(spentToday['remaining_paise'], isNull);
     expect((spentToday['daily_spent_paise'] as List)[now.day - 1], 12000);
 
-    await db.setSalary(null, 100000);
+    await db.setSalary(1, null, 100000);
     final withSalary = await settled((v) => v['remaining_paise'] == 88000);
     expect(withSalary['salary_paise'], 100000);
 
@@ -146,7 +145,7 @@ void main() {
         source: TransactionSource.manual,
       ),
     );
-    await db.setSalary(null, 200000);
+    await db.setSalary(1, null, 200000);
     expect(
       (await settled((v) => v['salary_paise'] == 200000))['spent_paise'],
       12000,

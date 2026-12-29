@@ -34,12 +34,18 @@ Future<SavedTransaction?> showTransactionSheet(
   VoidCallback? onDelete,
   TransactionType? startType,
   int? startCategory,
+  int? startAccount,
 }) => showAppSheet<SavedTransaction>(
   context,
   useSafeArea: true,
   color: context.palette.bg, // so the keys and chips stand out on it
-  builder: (_) =>
-      _TransactionSheet(existing, onDelete, startType, startCategory),
+  builder: (_) => _TransactionSheet(
+    existing,
+    onDelete,
+    startType,
+    startCategory,
+    startAccount,
+  ),
 );
 
 /// Opens the sheet unless one is already up, then shows the saved row, which may
@@ -51,6 +57,7 @@ Future<void> openTransactionSheet(
   VoidCallback? onDelete,
   TransactionType? startType,
   int? startCategory,
+  int? startAccount,
 ]) async {
   final open = ref.read(transactionSheetOpenProvider.notifier);
   if (open.state) return;
@@ -61,6 +68,7 @@ Future<void> openTransactionSheet(
     onDelete: onDelete,
     startType: startType,
     startCategory: startCategory,
+    startAccount: startAccount,
   ).whenComplete(() => open.state = false);
   if (saved == null || !context.mounted) return;
   ref.read(pickedMonthProvider.notifier).state = Period.containing(
@@ -76,8 +84,9 @@ Future<void> openTransactionSheet(
   )) {
     await ref.read(databaseProvider).setCategoryFilter(null);
   }
-  if (ref.read(filteredAccountProvider)?.id != saved.accountId) {
-    ref.read(accountFilterProvider.notifier).state = null;
+  final account = saved.accountId;
+  if (account != null && account != ref.read(currentAccountProvider)?.id) {
+    await ref.read(databaseProvider).setCurrentAccount(account);
   }
 }
 
@@ -87,12 +96,14 @@ class _TransactionSheet extends ConsumerStatefulWidget {
     this.onDelete,
     this.startType,
     this.startCategory,
+    this.startAccount,
   );
 
   final TransactionRow? existing;
   final VoidCallback? onDelete;
   final TransactionType? startType;
   final int? startCategory;
+  final int? startAccount;
 
   @override
   ConsumerState<_TransactionSheet> createState() => _TransactionSheetState();
@@ -126,7 +137,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   late String _amount;
   late TransactionType _type;
   late int? _categoryId;
-  // Null until one is picked, which means the default for a new row.
+  // Null until one is picked, which means the current one for a new row.
   late int? _accountId;
   // Shown first in the strip. Not moved by a tap on the strip, so rows don't jump.
   late int? _stripFirst;
@@ -154,7 +165,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     _morph.value = 0;
     _type = existing?.type ?? widget.startType ?? TransactionType.debit;
     _categoryId = _stripFirst = existing?.categoryId ?? widget.startCategory;
-    _accountId = existing?.accountId;
+    _accountId = existing?.accountId ?? widget.startAccount;
     _date = existing?.occurredAt ?? DateTime.now();
     _error = null;
   }
@@ -271,7 +282,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       accounts: accounts,
       selected: selected,
     );
-    if (picked != null && mounted) setState(() => _accountId = picked.id);
+    if (picked != null && mounted) setState(() => _accountId = picked);
   }
 
   void _delete() {
@@ -290,6 +301,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       return;
     }
     final db = ref.read(databaseProvider);
+    final accountId = _accountId ?? ref.read(currentAccountProvider)?.id;
     final row = TransactionsCompanion(
       type: Value(_type),
       amountPaise: Value(paise),
@@ -299,7 +311,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       ),
       categoryId: Value(_categoryId),
       note: Value(_note.text.trim().isEmpty ? null : _note.text.trim()),
-      accountId: Value.absentIfNull(_accountId),
+      accountId: Value.absentIfNull(accountId),
     );
     final existing = widget.existing;
     if (existing == null) {
@@ -309,7 +321,6 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     } else {
       await db.updateTransaction(existing.id, row);
     }
-    final accountId = _accountId ?? await db.defaultAccountId();
     if (mounted) {
       Navigator.of(context).pop((
         occurredAt: _date,
@@ -327,7 +338,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         ? existing?.rawText
         : null;
     final last4 = existing?.accountLast4;
-    final accountId = _accountId ?? ref.watch(defaultAccountIdProvider).value;
+    final accountId = _accountId ?? ref.watch(currentAccountProvider)?.id;
     final accounts = [
       for (final a in ref.watch(accountsProvider).value ?? const <Account>[])
         if (!a.isArchived || a.id == accountId) a,
@@ -571,6 +582,9 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                               recentTextsProvider((
                                 type: _type,
                                 notes: field == _Field.note,
+                                accountId:
+                                    _accountId ??
+                                    ref.watch(currentAccountProvider)?.id,
                               )),
                             )
                             .value ??

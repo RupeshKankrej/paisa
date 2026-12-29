@@ -10,12 +10,12 @@ import '../../data/database.dart';
 import '../../data/providers.dart';
 import '../../domain/accounts.dart';
 import '../../domain/budget.dart';
-import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
 import 'account_edit_sheet.dart';
 
-/// The Accounts tab (SPEC 5.20). Its figures are for the current month, whatever
-/// month the other tabs are on.
+/// The Accounts tab (SPEC 5.20), the only place with every account. A tap makes
+/// one current, which is what the other tabs show. Its figures are for the
+/// current month, whatever month those are on.
 class AccountsScreen extends ConsumerStatefulWidget {
   const AccountsScreen({super.key});
 
@@ -47,7 +47,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
       floatingActionButton: const AddFab(),
       body: switch ((
         ref.watch(accountsProvider),
-        ref.watch(transactionsProvider(month)),
+        ref.watch(everyAccountMonthProvider(month)),
       )) {
         (AsyncError(:final error), _) || (_, AsyncError(:final error)) =>
           Center(child: Text('Could not load accounts: $error')),
@@ -72,31 +72,16 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
       accounts.sort((a, b) => rank(a).compareTo(rank(b)));
     }
     final archived = all.where((a) => a.isArchived);
-    final salary = resolveAmount(
-      ref.watch(salaryAmountsProvider).value ?? const {},
-      month,
-    );
-    int spentOf(Iterable<TransactionRow> rows) =>
-        sumPaise(spendOf(rows.toList()).values);
-    final left = salary == null
-        ? null
-        : salary - spentOf(salaryRows(rows, all));
-    // The salary is one figure for all of them (SPEC 5.20), so each shows the
-    // same amount, and must not look like it has that much to itself.
-    final shared =
-        accounts.where((a) => a.kind == AccountKind.salary).length > 1;
+    final salaries = ref.watch(everySalaryProvider).value ?? const {};
+    final current = ref.watch(currentAccountProvider);
     Widget tile(Account a) {
-      final showLeft = a.kind == AccountKind.salary && left != null;
+      final salary = resolveAmount(salaryOf(a, salaries), month);
+      final spent = sumPaise(spendOf(rowsOf(rows, a.id)).values);
       return _AccountTile(
         account: a,
-        paise: showLeft
-            ? left
-            : spentOf(rows.where((r) => r.accountId == a.id)),
-        caption: !showLeft
-            ? 'spent this month'
-            : shared
-            ? 'left, shared'
-            : 'left this month',
+        current: all.length < 2 ? null : a.id == current?.id,
+        paise: salary == null ? spent : salary - spent,
+        caption: salary == null ? 'spent this month' : 'left this month',
       );
     }
 
@@ -130,12 +115,14 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
             ],
           ),
         ),
-        if (accounts.length > 1 && fallback != null)
+        if (accounts.length > 1 && fallback != null && current != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(32, 12, 32, 0),
             child: Text(
-              'New entries, and bank messages that match no account, go to '
-              '${fallback.name}. Hold and drag to reorder.',
+              'Tap an account to see it on the other tabs, now '
+              '${current.name}. Quick adds, the widget and bank messages that '
+              'match no account use ${fallback.name}. Hold and drag to '
+              'reorder.',
               style: caption,
             ),
           ),
@@ -151,56 +138,121 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
   }
 }
 
-class _AccountTile extends StatelessWidget {
+class _AccountTile extends ConsumerWidget {
   const _AccountTile({
     required this.account,
+    required this.current,
     required this.paise,
     required this.caption,
   });
 
   final Account account;
+
+  /// Whether the other tabs show it; null with nothing to choose between.
+  final bool? current;
   final int paise;
   final String caption;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = this.current;
+    void edit() => showAccountSheet(context, existing: account);
     final small = Theme.of(context).textTheme.bodySmall;
+    final name = Text(
+      account.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final detail = Text(
+      accountDetail(account.kind, account.last4),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: small,
+    );
+    final amount = Text(
+      Money.format(paise),
+      style: TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w500,
+        color: paise < 0 ? context.palette.debit : context.palette.textPrimary,
+      ),
+    );
+    final when = Text(caption, style: small);
     return ListTile(
-      leading: RingAvatar(account.emoji, account.color),
-      title: NameAndAmounts(
-        name: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 2,
-          children: [
-            Text(account.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text(
-              accountDetail(account.kind, account.last4),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: small,
-            ),
-          ],
-        ),
-        amounts: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          spacing: 2,
-          children: [
-            Text(
-              Money.format(paise),
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: paise < 0
-                    ? context.palette.debit
-                    : context.palette.textPrimary,
+      // Tight, so a name has room beside its amount and the pencil.
+      contentPadding: const EdgeInsets.only(left: 16, right: 4),
+      horizontalTitleGap: 12,
+      selected: current ?? false,
+      selectedColor: context.palette.textPrimary,
+      selectedTileColor: context.palette.surfaceRaised,
+      leading: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          RingAvatar(account.emoji, account.color),
+          if (current ?? false)
+            Positioned(
+              right: -4,
+              bottom: -4,
+              child: Icon(
+                Icons.check_circle,
+                size: 20,
+                color: context.palette.textPrimary,
+                semanticLabel: 'Shown on the other tabs',
               ),
             ),
-            Text(caption, style: small),
-          ],
-        ),
+        ],
       ),
-      onTap: () => showAccountSheet(context, existing: account),
+      trailing: IconButton(
+        constraints: const BoxConstraints.tightFor(width: 44, height: 48),
+        padding: EdgeInsets.zero,
+        tooltip: 'Edit ${account.name}',
+        icon: Icon(
+          Icons.edit_outlined,
+          size: 20,
+          color: context.palette.textSecondary,
+        ),
+        onPressed: edit,
+      ),
+      // Paired by line, as the caption is wider than most amounts and would take
+      // that width from the name.
+      title: largeText(context)
+          ? NameAndAmounts(
+              name: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
+                children: [name, detail],
+              ),
+              amounts: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                spacing: 2,
+                children: [amount, when],
+              ),
+            )
+          : Column(
+              spacing: 2,
+              children: [
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: name),
+                    amount,
+                  ],
+                ),
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: detail),
+                    when,
+                  ],
+                ),
+              ],
+            ),
+      onTap: current == null
+          ? edit
+          : () {
+              HapticFeedback.selectionClick();
+              ref.read(databaseProvider).setCurrentAccount(account.id);
+            },
     );
   }
 }
