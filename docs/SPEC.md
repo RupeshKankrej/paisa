@@ -93,7 +93,8 @@ paisa/
 | `categories` | id, name, color, icon, sort\_order, is\_archived | Seeded with defaults (Food, Travel, Rent, Bills, Shopping, Health, Entertainment, Other); user can add/rename |
 | `budgets` | id, category\_id, month (nullable), amount\_paise | `month = NULL` is the default limit; a row with a month overrides it for that month |
 | `salary` | id, month (nullable), amount\_paise | Same override pattern as budgets |
-| `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
+| `accounts` | id, name, kind (salary/savings), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived | Phase 15 (5.20). The default account's id is the `default_account` setting |
+| `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
 | `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed) | Dedup store: fingerprint = SHA-256 of normalised raw text; also keeps `ref_no` when present |
 
 `month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise. A credit from the tracked account is **income**; a debit is an **expense**. Transfers between own accounts arrive in Phase 16 (5.21); until then the user can delete them.
@@ -104,7 +105,7 @@ paisa/
 | --- | --- | --- | --- |
 | `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense |
 | `categories.json` | Flutter app | `AddExpenseIntent` | `[{"id": 3, "name": "Food", "emoji": "🍔", "type": "expense"}, …]` in the user's sort order, archived ones left out; rewritten whenever categories change and on every launch |
-| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}` |
+| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "quick_add_counts": true, "updated_at": "…"}`. Salary accounts only (5.20); `quick_add_counts` is false when the default account is savings, so the quick-add card leaves "left this month" as it was |
 
 The SQLite file itself stays private to the app in v1; the widget never opens the database.
 

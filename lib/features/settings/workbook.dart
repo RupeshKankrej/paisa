@@ -2,6 +2,7 @@ import 'package:excel/excel.dart';
 
 import '../../core/period.dart';
 import '../../data/database.dart';
+import '../../data/providers.dart';
 import '../../domain/budget.dart';
 import '../../domain/models.dart';
 
@@ -9,6 +10,7 @@ import '../../domain/models.dart';
 typedef WorkbookData = ({
   List<TransactionRow> rows,
   List<Category> categories,
+  List<Account> accounts,
   Map<int, Map<String?, int>> budgets,
   Map<String?, int> salaries,
   int? salaryDay,
@@ -85,6 +87,7 @@ void _writeRows(
   TransactionType type,
 ) {
   final names = {for (final c in data.categories) c.id: c.name};
+  final accounts = {for (final a in data.accounts) a.id: a.name};
   final picked = rows.where((r) => r.type == type).toList();
   _appendBold(sheet, [
     TextCellValue('Date'),
@@ -95,6 +98,7 @@ void _writeRows(
     TextCellValue('Source'),
     TextCellValue('Note'),
     TextCellValue('Ref no'),
+    TextCellValue('Account'),
   ]);
   for (final r in picked) {
     final at = r.occurredAt;
@@ -111,6 +115,7 @@ void _writeRows(
       }),
       TextCellValue(r.note ?? ''),
       TextCellValue(r.refNo ?? ''),
+      TextCellValue(accounts[r.accountId] ?? ''),
     ]);
     _formatAmountCell(sheet, sheet.maxRows - 1, 4);
   }
@@ -132,11 +137,10 @@ void _writeSummary(
   String month,
   List<TransactionRow> rows,
 ) {
-  final debits = rows.where((r) => r.type == TransactionType.debit);
-  final spend = spendByCategory(
-    debits.map((r) => (r.categoryId, r.amountPaise)),
-  );
+  // Salary and limits are measured on salary accounts only (SPEC 5.20).
+  final spend = spendOf(salaryRows(rows, data.accounts));
   final spent = sumPaise(spend.values);
+  final total = sumPaise(spendOf(rows).values);
   final salary = resolveAmount(data.salaries, month);
 
   void amountRow(String label, int? paise) {
@@ -148,7 +152,10 @@ void _writeSummary(
   }
 
   amountRow('Salary', salary);
-  amountRow('Total spent', spent);
+  amountRow('Total spent', total);
+  if (total != spent) {
+    amountRow('From savings accounts, not counted below', total - spent);
+  }
   amountRow('Remaining', salary == null ? null : salary - spent);
   sheet.appendRow([TextCellValue('')]);
   _appendBold(sheet, [

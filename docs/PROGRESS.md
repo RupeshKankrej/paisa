@@ -1,5 +1,38 @@
 # Progress
 
+## Phase 15: Accounts (2026-12-29)
+
+Status: built on branch `phase-15-accounts` (from `phase-14-polish` plus the spec commit), not merged or pushed, not installed on the iPhone. SPEC 5.20.
+
+### What was built
+- **Data:** `accounts` table and `transactions.account_id`, schema 6. The upgrade makes one salary account, "Salary account", with the last 4 digits most rows carry, as the default, and puts every row in it. New installs get the same account. A schema 5 backup is upgraded the same way on restore.
+- **Routing:** a bank message goes to the account with its last 4 digits, archived or not, else to the default. Quick add, the add sheet and CSV rows with an unknown account go to the default.
+- **Accounts tab:** list with emoji, name, kind and digits; what is left this month (salary) or was spent this month (savings); add, edit, hold and drag to reorder. The sheet offers Delete for an account with no transactions, Archive for one with some, neither for the default, and Make default for the others. Giving an account digits that are already on rows elsewhere offers to move those rows.
+- **Account chip** in the add/edit sheet, in the "A/c 0000" chip's place next to Name, with two or more accounts. **All accounts** chip on Activity and Summary, one filter for both, back to all on the next launch.
+- **Salary accounts only:** Budget, limits, the budget pie on Analytics, "left of" and "Over salary" on Summary, and the widget. Everything else counts all accounts.
+- **Exports:** account names in CSV, Excel (last column) and the AI report, which also masks an account's digits if they are in its name; the table in JSON. The Excel Summary and the AI report measure salary and limits on salary accounts, and show savings spending apart.
+
+### Decisions
+- With two or more salary accounts each shows the same "left, shared", as the salary is one figure for all of them. With no salary set, a salary account shows what was spent.
+- On Summary a category with savings spending shows "₹2,345.50 of ₹8,000.00" by its limit bar, as the amount beside it covers all accounts. With the filter on a savings account the salary line and limits are hidden.
+- `widget_summary.json` has a new `quick_add_counts`: the quick-add card must not lower "left this month" when the default account is savings.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test`: 293 passed, 27 of them new; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_5.sql` is a database the Phase 14 code wrote, with sample rows. Every amount that code showed on Activity, Summary, Budget and Analytics for two months was recorded, one of them over salary, and the upgraded app shows the same ones (`test/accounts_migration_test.dart`).
+- Rendered with sample data in light and dark: iPhone SE, 15 and Pro Max sizes, and SE and 15 at 1.35x text. No chip overlaps the amount.
+- The iOS app builds for the simulator, which covers the Swift change. It was not run there or on the iPhone.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every total is as before, and Accounts shows one salary account with your digits.
+2. Add a savings account with the emoji keyboard, then add an expense to it: Budget does not change, Activity does.
+3. Hold and drag an account; tap All accounts on Activity and Summary.
+4. Quick add by Back Tap lands in the default account.
+
+### Open issues
+- Which bank the second account is with. Until sample messages exist, only HDFC messages are read, and other accounts are filled by hand.
+- On an iPhone SE "Savings account" is cut to "Savings acco…" beside its amount.
+
 ## Phase 14: Polish (2026-12-29)
 
 Status: built on branch `phase-14-polish` (from `phase-13e-fab-keyboard`, whose code is the same as `main`), not merged. A review of every screen with sample data; Rupesh agreed the ten fixes. No layout, feature or copy was redesigned.

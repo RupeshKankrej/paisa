@@ -940,7 +940,7 @@ class _BudgetPieCard extends ConsumerWidget {
       child: _ChartCard(
         title: 'Budget',
         subtitle: MonthKey.label(month),
-        rows: ref.watch(transactionsProvider(month)),
+        rows: ref.watch(salaryTransactionsProvider(month)),
         child: (rows) {
           final categories = ref.watch(categoriesProvider).value ?? const [];
           final budgets = ref.watch(budgetAmountsProvider).value ?? const {};

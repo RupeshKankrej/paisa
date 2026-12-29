@@ -81,6 +81,7 @@ class DataActions {
   Future<WorkbookData> _workbookData() async => (
     rows: await _db.select(_db.transactions).get(),
     categories: await _db.watchCategories().first,
+    accounts: await _db.watchAccounts().first,
     budgets: await _db.watchBudgetAmounts().first,
     salaries: await _db.watchSalaryAmounts().first,
     salaryDay: await _db.watchSalaryDay().first,
@@ -209,6 +210,7 @@ class DataActions {
       if (answer != 'restore') return;
       await applyRestore(_db, work.path);
       ref.read(pickedMonthProvider.notifier).state = null;
+      ref.read(accountFilterProvider.notifier).state = null;
       ref.invalidate(cardMonthProvider);
       _say('Restored $count transactions');
     } on RestoreException catch (e) {

@@ -15,6 +15,7 @@ import '../../data/providers.dart';
 import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
+import '../settings/account_picker.dart';
 import '../../app/glass.dart';
 import '../../app/shell_widgets.dart';
 
@@ -22,6 +23,7 @@ typedef SavedTransaction = ({
   DateTime occurredAt,
   TransactionType type,
   int? categoryId,
+  int? accountId,
 });
 
 /// Add when [existing] is null, otherwise edit (SPEC 5.3, 5.4). Returns what
@@ -74,6 +76,9 @@ Future<void> openTransactionSheet(
   )) {
     await ref.read(databaseProvider).setCategoryFilter(null);
   }
+  if (ref.read(filteredAccountProvider)?.id != saved.accountId) {
+    ref.read(accountFilterProvider.notifier).state = null;
+  }
 }
 
 class _TransactionSheet extends ConsumerStatefulWidget {
@@ -121,6 +126,8 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   late String _amount;
   late TransactionType _type;
   late int? _categoryId;
+  // Null until one is picked, which means the default for a new row.
+  late int? _accountId;
   // Shown first in the strip. Not moved by a tap on the strip, so rows don't jump.
   late int? _stripFirst;
   // Holds the time of day too: kept on edit, and "now" for a new row.
@@ -147,6 +154,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     _morph.value = 0;
     _type = existing?.type ?? widget.startType ?? TransactionType.debit;
     _categoryId = _stripFirst = existing?.categoryId ?? widget.startCategory;
+    _accountId = existing?.accountId;
     _date = existing?.occurredAt ?? DateTime.now();
     _error = null;
   }
@@ -257,6 +265,15 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     if (_strip.hasClients) _strip.jumpTo(0);
   }
 
+  Future<void> _pickAccount(List<Account> accounts, int? selected) async {
+    final picked = await showAccountPicker(
+      context,
+      accounts: accounts,
+      selected: selected,
+    );
+    if (picked != null && mounted) setState(() => _accountId = picked.id);
+  }
+
   void _delete() {
     Navigator.of(context).pop();
     widget.onDelete!();
@@ -282,6 +299,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       ),
       categoryId: Value(_categoryId),
       note: Value(_note.text.trim().isEmpty ? null : _note.text.trim()),
+      accountId: Value.absentIfNull(_accountId),
     );
     final existing = widget.existing;
     if (existing == null) {
@@ -291,9 +309,14 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     } else {
       await db.updateTransaction(existing.id, row);
     }
+    final accountId = _accountId ?? await db.defaultAccountId();
     if (mounted) {
-      Navigator.of(context)
-          .pop((occurredAt: _date, type: _type, categoryId: _categoryId));
+      Navigator.of(context).pop((
+        occurredAt: _date,
+        type: _type,
+        categoryId: _categoryId,
+        accountId: accountId,
+      ));
     }
   }
 
@@ -304,6 +327,12 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         ? existing?.rawText
         : null;
     final last4 = existing?.accountLast4;
+    final accountId = _accountId ?? ref.watch(defaultAccountIdProvider).value;
+    final accounts = [
+      for (final a in ref.watch(accountsProvider).value ?? const <Account>[])
+        if (!a.isArchived || a.id == accountId) a,
+    ];
+    final account = accounts.where((a) => a.id == accountId).firstOrNull;
     final date = Period.shortDate(_date);
     final hero = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -358,7 +387,21 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
             ]),
             _withRecents(_Field.note, t(_Field.note), [
               _morphRow(_Field.name, t(_Field.name), [
-                if (last4 != null)
+                if (accounts.length > 1)
+                  ActionChip(
+                    avatar: const Icon(Icons.account_balance, size: 18),
+                    label: ConstrainedBox(
+                      // Leaves Name its share of the row on a small iPhone.
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: Text(
+                        account?.name ?? 'Account',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    onPressed: () => _pickAccount(accounts, accountId),
+                  )
+                else if (last4 != null)
                   Chip(
                     avatar: const Icon(Icons.account_balance, size: 18),
                     label: Text('A/c $last4'),

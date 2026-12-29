@@ -37,6 +37,22 @@ Map<int?, int> spendOf(List<TransactionRow> rows) => spendByCategory(
       .map((r) => (r.categoryId, r.amountPaise)),
 );
 
+/// The rows measured against the salary: all but those of savings accounts
+/// (SPEC 5.20).
+List<TransactionRow> salaryRows(
+  List<TransactionRow> rows,
+  List<Account> accounts,
+) {
+  final savings = {
+    for (final a in accounts)
+      if (a.kind == AccountKind.savings) a.id,
+  };
+  return [
+    for (final r in rows)
+      if (!savings.contains(r.accountId)) r,
+  ];
+}
+
 /// The month's resolved limit of each expense category that has one, in order.
 Map<int, int> expenseLimits(
   List<Category> categories,
@@ -88,6 +104,47 @@ final transactionsProvider = StreamProvider.autoDispose
             Period.forMonthKey(month, ref.watch(salaryDayProvider).value),
           ),
     );
+
+/// A month's rows of the salary accounts, for Budget, limits and the widget.
+final salaryTransactionsProvider = Provider.autoDispose
+    .family<AsyncValue<List<TransactionRow>>, String>((ref, month) {
+      final rows = ref.watch(transactionsProvider(month));
+      return switch (ref.watch(accountsProvider)) {
+        AsyncValue(value: final accounts?) => rows.whenData(
+          (rows) => salaryRows(rows, accounts),
+        ),
+        AsyncError(:final error, :final stackTrace) => AsyncError(
+          error,
+          stackTrace,
+        ),
+        _ => const AsyncLoading(),
+      };
+    });
+
+/// Archived ones included, as their rows still count.
+final accountsProvider = StreamProvider<List<Account>>(
+  (ref) => ref.watch(databaseProvider).watchAccounts(),
+);
+
+final defaultAccountIdProvider = StreamProvider<int?>(
+  (ref) => ref.watch(databaseProvider).watchDefaultAccountId(),
+);
+
+/// Whether there is anything to filter by. Archived ones count, as their rows
+/// are still listed.
+final severalAccountsProvider = Provider<bool>(
+  (ref) => (ref.watch(accountsProvider).value?.length ?? 0) > 1,
+);
+
+/// The account Activity and Summary are narrowed to; null means all accounts.
+final accountFilterProvider = StateProvider<int?>((ref) => null);
+
+/// [accountFilterProvider]'s account, or null once it is gone.
+final filteredAccountProvider = Provider<Account?>((ref) {
+  final id = ref.watch(accountFilterProvider);
+  final accounts = ref.watch(accountsProvider).value ?? const [];
+  return accounts.where((a) => a.id == id).firstOrNull;
+});
 
 final allTransactionsProvider = StreamProvider<List<TransactionRow>>(
   (ref) => ref.watch(databaseProvider).watchAllTransactions(),
@@ -150,10 +207,16 @@ final widgetSummaryProvider = Provider<String?>((ref) {
   if (!salaryDay.hasValue) return null;
   final now = DateTime.now();
   final month = Period.containing(now, salaryDay.value).key;
-  final rows = ref.watch(transactionsProvider(month)).value;
+  final rows = ref.watch(salaryTransactionsProvider(month)).value;
   final salaries = ref.watch(salaryAmountsProvider).value;
   final categories = ref.watch(categoriesProvider).value;
-  if (rows == null || salaries == null || categories == null) return null;
+  final defaultAccount = ref.watch(defaultAccountIdProvider);
+  if (rows == null ||
+      salaries == null ||
+      categories == null ||
+      !defaultAccount.hasValue) {
+    return null;
+  }
   final debits = rows.where((r) => r.type == TransactionType.debit);
   final period = Period.forMonthKey(month, salaryDay.value);
   return widgetSummaryJson(
@@ -175,6 +238,9 @@ final widgetSummaryProvider = Provider<String?>((ref) {
         (id: c.id, name: c.name, emoji: c.emoji),
     ],
     salary: resolveAmount(salaries, month),
+    quickAddCounts: !(ref.watch(accountsProvider).value ?? const []).any(
+      (a) => a.id == defaultAccount.value && a.kind == AccountKind.savings,
+    ),
     categories: {
       for (final c in categories) c.id: (name: c.name, color: c.color),
     },

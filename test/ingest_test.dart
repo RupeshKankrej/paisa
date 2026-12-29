@@ -175,6 +175,10 @@ void main() {
       final v1 = AppDatabase(NativeDatabase(file));
       await v1.select(v1.categories).get();
       await v1.customStatement('DROP TABLE settings');
+      await v1.customStatement(
+        'ALTER TABLE transactions DROP COLUMN account_id',
+      );
+      await v1.customStatement('DROP TABLE accounts');
       await v1.delete(v1.trackedSenders).go();
       await v1.customStatement('DROP TABLE categories');
       await v1.customStatement('''
@@ -319,6 +323,10 @@ void main() {
       await add('Groceries', raw: debitSample); // renamed
       await add('SAMPLE ENTERPRISES', note: 'mine', raw: debitSample);
       await add('SAMPLE ENTERPRISES'); // manual
+      await v4.customStatement(
+        'ALTER TABLE transactions DROP COLUMN account_id',
+      );
+      await v4.customStatement('DROP TABLE accounts');
       await v4.customStatement('PRAGMA user_version = 4');
       await v4.close();
 

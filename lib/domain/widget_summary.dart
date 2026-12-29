@@ -14,6 +14,7 @@ String widgetSummaryJson({
   required DateTime now,
   List<int> dailySpent = const [],
   List<({int id, String name, String emoji})> quickCategories = const [],
+  bool quickAddCounts = true,
 }) {
   final spent = sumPaise(spend.values);
   final top = [
@@ -38,6 +39,8 @@ String widgetSummaryJson({
       for (final c in quickCategories)
         {'id': c.id, 'name': c.name, 'emoji': c.emoji},
     ],
+    // False when quick adds go to a savings account, which leaves remaining as is.
+    'quick_add_counts': quickAddCounts,
     'updated_at': now.toUtc().toIso8601String(),
   });
 }

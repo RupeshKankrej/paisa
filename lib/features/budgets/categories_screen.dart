@@ -11,6 +11,7 @@ import '../../data/providers.dart';
 import '../../domain/budget.dart';
 import '../../domain/categories.dart';
 import '../../domain/models.dart';
+import '../settings/account_picker.dart';
 import 'category_picker.dart';
 import 'limit_sheet.dart';
 import '../../app/glass.dart';
@@ -43,15 +44,25 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     final month = ref.watch(selectedMonthProvider);
     final categories = ref.watch(categoriesProvider);
     final transactions = ref.watch(transactionsProvider(month));
+    final accounts = ref.watch(accountsProvider);
     return Scaffold(
       appBar: floatingTabAppBar(),
       extendBodyBehindAppBar: true,
       floatingActionButton: const AddFab(),
-      body: switch ((categories, transactions)) {
-        (AsyncError(:final error), _) || (_, AsyncError(:final error)) =>
-          Center(child: Text('Could not load categories: $error')),
-        (AsyncData(value: final categories), AsyncData(value: final rows)) =>
-          _list(month, categories, rows),
+      body: switch ((categories, transactions, accounts)) {
+        (AsyncError(:final error), _, _) ||
+        (_, AsyncError(:final error), _) ||
+        (
+          _,
+          _,
+          AsyncError(:final error),
+        ) => Center(child: Text('Could not load categories: $error')),
+        (
+          AsyncData(value: final categories),
+          AsyncData(value: final rows),
+          AsyncData(value: final accounts),
+        ) =>
+          _list(month, categories, rows, accounts),
         _ => const Center(child: CircularProgressIndicator()),
       },
     );
@@ -61,6 +72,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     String month,
     List<Category> categories,
     List<TransactionRow> rows,
+    List<Account> accounts,
   ) {
     final expenses = _type == TransactionType.debit;
     final budgets = ref.watch(budgetAmountsProvider).value ?? const {};
@@ -69,14 +81,23 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       month,
     );
     final filter = ref.watch(categoryFilterProvider).value;
+    final account = ref.watch(filteredAccountProvider);
     final totals = totalsByCategory(
       rows
-          .where((r) => r.type == _type && filterMatches(filter, r.categoryId))
+          .where(
+            (r) =>
+                r.type == _type &&
+                filterMatches(filter, r.categoryId) &&
+                (account == null || r.accountId == account.id),
+          )
           .map((r) => (r.categoryId, r.amountPaise)),
     );
     final total = sumPaise(totals.values.map((t) => t.paise));
-    // Salary compares with all spend, whatever the filter narrows the donut to.
-    final spent = sumPaise(spendOf(rows).values);
+    // The salary and limits compare with all the salary accounts' spend, whatever
+    // the filters narrow the donut to. They say nothing about a savings account.
+    final salarySpend = spendOf(salaryRows(rows, accounts));
+    final spent = sumPaise(salarySpend.values);
+    final measured = expenses && account?.kind != AccountKind.savings;
     final limits = sumPaise(
       categories
           .where((c) => !c.isArchived)
@@ -98,7 +119,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           return byAmount != 0 ? byAmount : a.sortOrder.compareTo(b.sortOrder);
         });
     final uncategorised = totals[null];
-    final over = expenses && salary != null && spent > salary;
+    final over = measured && salary != null && spent > salary;
     final captionStyle = Theme.of(context).textTheme.bodySmall;
     return ListView(
       padding: listClearance(context),
@@ -112,10 +133,12 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                 if (paiseOf(c) > 0) (Color(c.color), paiseOf(c)),
             ],
             total: total,
-            salary: over && filter == null ? salary : null,
+            salaryShare: over && filter == null && account == null
+                ? salary / spent
+                : null,
           ),
         ),
-        if (expenses && salary != null)
+        if (measured && salary != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Text(
@@ -152,6 +175,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                             onSelected: (_) => setState(() => _type = type),
                           ),
                         ),
+                      if (ref.watch(severalAccountsProvider))
+                        const AccountFilterChip(),
                       if (filter != null)
                         GlassChip(
                           child: ChoiceChip(
@@ -177,7 +202,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        if (expenses && salary != null && limits > salary)
+        if (measured && salary != null && limits > salary)
           Container(
             margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             padding: const EdgeInsets.all(12),
@@ -214,9 +239,10 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   count: totals[category.id]?.count ?? 0,
                   amount: paiseOf(category),
                   total: total,
-                  limit: expenses
+                  limit: measured
                       ? resolveAmount(budgets[category.id] ?? const {}, month)
                       : null,
+                  limitSpent: salarySpend[category.id] ?? 0,
                   onTap: expenses
                       ? () => editCategoryLimit(context, ref, category)
                       : null,
@@ -228,11 +254,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
   }
 }
 
-/// Spend share by category with the month and total in the centre. [salary] is
-/// set only when spend is past it: a red outline, and a thin inner ring whose
-/// sweep is the salary's share of the spend (SPEC 5.8, 5.12).
+/// Spend share by category with the month and total in the centre. [salaryShare]
+/// is set only when spend is past the salary: a red outline, and a thin inner
+/// ring whose sweep is the salary's share of the spend (SPEC 5.8, 5.12).
 class _Donut extends StatelessWidget {
-  const _Donut({required this.slices, required this.total, this.salary});
+  const _Donut({required this.slices, required this.total, this.salaryShare});
 
   static const _hole = 120.0;
   static const _band = 24.0;
@@ -240,11 +266,10 @@ class _Donut extends StatelessWidget {
 
   final List<(Color, int)> slices;
   final int total;
-  final int? salary;
+  final double? salaryShare;
 
   @override
   Widget build(BuildContext context) {
-    final salary = this.salary;
     PieChartSectionData section(Color color, double value) =>
         PieChartSectionData(
           value: value,
@@ -282,7 +307,7 @@ class _Donut extends StatelessWidget {
                   SweepReveal(progress: progress, child: child!),
             ),
           ),
-          if (salary != null) ...[
+          if (salaryShare != null) ...[
             IgnorePointer(
               child: Container(
                 key: const Key('over-salary-outline'),
@@ -298,7 +323,7 @@ class _Donut extends StatelessWidget {
               key: const Key('salary-ring'),
               dimension: _hole * 2 - 12,
               child: CircularProgressIndicator(
-                value: salary / total,
+                value: salaryShare,
                 strokeWidth: 2,
                 color: context.palette.textPrimary,
                 backgroundColor: Colors.transparent,
@@ -335,6 +360,7 @@ class _CategoryTile extends StatelessWidget {
     required this.amount,
     required this.total,
     this.limit,
+    this.limitSpent = 0,
     this.onTap,
   });
 
@@ -344,6 +370,9 @@ class _CategoryTile extends StatelessWidget {
   final int amount;
   final int total;
   final int? limit;
+
+  /// What counts towards [limit]: the salary accounts' part of [amount].
+  final int limitSpent;
   final VoidCallback? onTap;
 
   @override
@@ -371,10 +400,12 @@ class _CategoryTile extends StatelessWidget {
             ),
             if (limit != null) ...[
               LinearProgressIndicator(
-                value: spentFraction(amount, limit),
-                color: _levelColors[budgetLevel(amount, limit)],
+                value: spentFraction(limitSpent, limit),
+                color: _levelColors[budgetLevel(limitSpent, limit)],
               ),
               Text(
+                // Said only where it is not the amount beside it.
+                '${limitSpent == amount ? '' : '${Money.format(limitSpent)} '}'
                 'of ${Money.format(limit)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),

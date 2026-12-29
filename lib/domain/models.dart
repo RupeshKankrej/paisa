@@ -1,5 +1,8 @@
 enum TransactionType { debit, credit }
 
+/// SPEC 5.20: salary works month to month; savings is not measured against it.
+enum AccountKind { salary, savings }
+
 enum CategoryType { expense, income }
 
 enum TransactionSource { sms, manual, share }

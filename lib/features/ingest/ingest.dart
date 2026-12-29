@@ -113,6 +113,9 @@ Future<void> _ingestLine(AppDatabase db, String line) async {
           // SPEC 5.18: the name is left for the user to give.
           note: Value(parsed.counterparty),
           accountLast4: Value(parsed.accountLast4),
+          accountId: Value(
+            await db.accountForMessage(parsed.accountLast4, bank),
+          ),
           bank: Value(bank),
           refNo: Value(parsed.refNo),
           source: decoded.shared

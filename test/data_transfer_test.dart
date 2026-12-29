@@ -211,6 +211,8 @@ void main() {
     expect(row['occurredAt'], startsWith('2026-10-30T09:00'));
     expect(json['salary'], hasLength(1));
     expect(json['categories'], isNotEmpty);
+    expect((json['accounts'] as List).single['name'], 'Salary account');
+    expect(row['accountId'], 1);
     expect(json.keys, isNot(contains('ingest_log')));
   });
 
@@ -218,6 +220,7 @@ void main() {
     Future<WorkbookData> data({int? salaryDay}) async => (
       rows: await db.select(db.transactions).get(),
       categories: await db.watchCategories().first,
+      accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,
       salaries: await db.watchSalaryAmounts().first,
       salaryDay: salaryDay,
@@ -485,16 +488,20 @@ void main() {
     final report = aiReport((
       rows: await db.select(db.transactions).get(),
       categories: await db.watchCategories().first,
+      accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,
       salaries: await db.watchSalaryAmounts().first,
       salaryDay: null,
     ), DateTime(2026, 11, 1));
 
-    expect(report, contains('| 2026-10 | 100000 | 0 | 170.50 | 2 |'));
-    expect(report, contains('| 2026-09 | 100000 | 100000 | 0 | 1 |'));
-    expect(report, contains('| 2026-10 | Food | 120.50 | 5000 |'));
-    expect(report, contains('| 2026-10 | Uncategorised | 50 | none |'));
-    expect(report, contains('2026-10-02,expense,120.50,Food,"Lunch, big",'));
+    expect(report, contains('| 2026-10 | 100000 | 0 | 170.50 | 170.50 | 2 |'));
+    expect(report, contains('| 2026-09 | 100000 | 100000 | 0 | 0 | 1 |'));
+    expect(report, contains('| 2026-10 | Food | 120.50 | 120.50 | 5000 |'));
+    expect(report, contains('| 2026-10 | Uncategorised | 50 | 50 | none |'));
+    expect(
+      report,
+      contains('2026-10-02,expense,120.50,Food,Salary account,"Lunch, big",'),
+    );
     expect(
       report.indexOf('2026-09-28,income'),
       lessThan(report.indexOf('2026-10-02,expense')),

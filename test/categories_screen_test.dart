@@ -257,7 +257,7 @@ void main() {
       reason: 'hero follows the filter',
     );
     final saved = await db.select(db.settings).get();
-    expect(saved.single.value, '$food');
+    expect(saved.singleWhere((s) => s.key == 'category_filter').value, '$food');
   });
 
   testWidgets('the Summary pencil filters the donut, not the salary line', (

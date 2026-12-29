@@ -273,6 +273,29 @@ class GroupedCard extends StatelessWidget {
   );
 }
 
+/// The last row of a card, which adds to it.
+class AddRow extends StatelessWidget {
+  const AddRow(this.label, {super.key, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        color: context.palette.surfaceRaised,
+        borderRadius: BorderRadius.circular(AppRadii.chip),
+      ),
+      child: const Icon(Icons.add),
+    ),
+    title: Text(label, style: TextStyle(color: context.palette.textSecondary)),
+    onTap: onTap,
+  );
+}
+
 /// A row's name with its amounts at the end. At large text sizes the amounts go
 /// under the name, as side by side they leave it no room. In a ListTile this is
 /// the title: a trailing widget is never let grow past 56 points.

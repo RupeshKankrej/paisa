@@ -1,5 +1,8 @@
 import '../../core/money.dart';
 import '../../core/period.dart';
+import '../../data/database.dart';
+import '../../data/providers.dart';
+import '../../domain/accounts.dart';
 import '../../domain/budget.dart';
 import '../../domain/models.dart';
 import '../../domain/quanto_csv.dart';
@@ -26,6 +29,8 @@ Ask me anything you need to know before drawing a conclusion you are unsure of.
 - `expense` is money out and `income` is money in.
 - "Salary setting" is the monthly salary I entered. "Income received" is what was
   recorded as coming in, so it can include that same salary; do not add them.
+- Only spending from accounts of kind Salary counts against the salary setting and
+  the category limits. The "from salary accounts" columns hold that part.
 - Uncategorised rows are real spending that I have not tagged yet.
 - Transfers between my own accounts may appear as expenses or income.
 ''';
@@ -38,6 +43,7 @@ String _rupees(int paise) =>
 /// analysis, so they stay out of a file that leaves for another company.
 String aiReport(WorkbookData data, DateTime now) {
   final names = {for (final c in data.categories) c.id: c.name};
+  final accounts = {for (final a in data.accounts) a.id: _accountName(a)};
   final rows = data.rows.toList()
     ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
   final byMonth = <String, List<int>>{};
@@ -59,14 +65,25 @@ String aiReport(WorkbookData data, DateTime now) {
                 '${data.salaryDay}, named after the month they end in'}',
     )
     ..writeln()
+    ..writeln('## Accounts')
+    ..writeln()
+    ..writeln('| Account | Kind |')
+    ..writeln('| --- | --- |');
+  for (final a in data.accounts) {
+    out.writeln('| ${_cell(_accountName(a))} | ${kindLabel(a.kind)} |');
+  }
+  out
+    ..writeln()
     ..writeln('## Months')
     ..writeln()
     ..writeln(
-      '| Month | Salary setting | Income received | Spent | Transactions |',
+      '| Month | Salary setting | Income received | Spent '
+      '| Spent from salary accounts | Transactions |',
     )
-    ..writeln('| --- | --- | --- | --- | --- |');
+    ..writeln('| --- | --- | --- | --- | --- | --- |');
   for (final month in months) {
-    final inMonth = byMonth[month]!.map((i) => rows[i]);
+    final inMonth = [for (final i in byMonth[month]!) rows[i]];
+    final counted = spendOf(salaryRows(inMonth, data.accounts)).values;
     int total(TransactionType type) => sumPaise(
       inMonth.where((r) => r.type == type).map((r) => r.amountPaise),
     );
@@ -74,7 +91,8 @@ String aiReport(WorkbookData data, DateTime now) {
     out.writeln(
       '| $month | ${salary == null ? 'not set' : _rupees(salary)} '
       '| ${_rupees(total(TransactionType.credit))} '
-      '| ${_rupees(total(TransactionType.debit))} | ${inMonth.length} |',
+      '| ${_rupees(total(TransactionType.debit))} '
+      '| ${_rupees(sumPaise(counted))} | ${inMonth.length} |',
     );
   }
 
@@ -82,15 +100,12 @@ String aiReport(WorkbookData data, DateTime now) {
     ..writeln()
     ..writeln('## Spending by category and month')
     ..writeln()
-    ..writeln('| Month | Category | Spent | Limit |')
-    ..writeln('| --- | --- | --- | --- |');
+    ..writeln('| Month | Category | Spent | From salary accounts | Limit |')
+    ..writeln('| --- | --- | --- | --- | --- |');
   for (final month in months) {
-    final spend = spendByCategory(
-      byMonth[month]!
-          .map((i) => rows[i])
-          .where((r) => r.type == TransactionType.debit)
-          .map((r) => (r.categoryId, r.amountPaise)),
-    );
+    final inMonth = [for (final i in byMonth[month]!) rows[i]];
+    final spend = spendOf(inMonth);
+    final counted = spendOf(salaryRows(inMonth, data.accounts));
     final sorted = spend.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     for (final MapEntry(key: id, value: paise) in sorted) {
@@ -99,6 +114,7 @@ String aiReport(WorkbookData data, DateTime now) {
           : resolveAmount(data.budgets[id] ?? const {}, month);
       out.writeln(
         '| $month | ${_cell(names[id] ?? 'Uncategorised')} | ${_rupees(paise)} '
+        '| ${_rupees(counted[id] ?? 0)} '
         '| ${limit == null ? 'none' : _rupees(limit)} |',
       );
     }
@@ -109,7 +125,7 @@ String aiReport(WorkbookData data, DateTime now) {
     ..writeln('## All transactions')
     ..writeln()
     ..writeln('```csv')
-    ..writeln('date,type,amount,category,name,note');
+    ..writeln('date,type,amount,category,account,name,note');
   for (final r in rows) {
     out.writeln(
       [
@@ -117,6 +133,7 @@ String aiReport(WorkbookData data, DateTime now) {
         r.type == TransactionType.debit ? 'expense' : 'income',
         _rupees(r.amountPaise),
         names[r.categoryId] ?? 'Uncategorised',
+        accounts[r.accountId] ?? '',
         r.counterparty ?? '',
         r.note ?? '',
       ].map(csvField).join(','),
@@ -125,6 +142,12 @@ String aiReport(WorkbookData data, DateTime now) {
   out.writeln('```');
   return out.toString();
 }
+
+// The user may have named an account after its number, which must not leave.
+String _accountName(Account a) => switch (a.last4) {
+  final digits? => a.name.replaceAll(digits, '••••'),
+  null => a.name,
+};
 
 String _date(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-'

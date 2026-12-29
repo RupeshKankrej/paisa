@@ -37,6 +37,7 @@ void main() {
       ],
       'daily_spent_paise': <int>[],
       'quick_categories': <Object>[],
+      'quick_add_counts': true,
       'updated_at': '2026-10-31T12:00:00.000Z',
     });
   });

@@ -56,7 +56,7 @@ class BudgetScreen extends ConsumerWidget {
       ),
       floatingActionButton: const AddFab(),
       body: ref
-          .watch(transactionsProvider(month))
+          .watch(salaryTransactionsProvider(month))
           .when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, _) =>
@@ -109,22 +109,7 @@ class BudgetScreen extends ConsumerWidget {
                     spent: spend[id] ?? 0,
                   ),
                 ),
-              ListTile(
-                leading: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: context.palette.surfaceRaised,
-                    borderRadius: BorderRadius.circular(AppRadii.chip),
-                  ),
-                  child: const Icon(Icons.add),
-                ),
-                title: Text(
-                  'Add category',
-                  style: TextStyle(color: context.palette.textSecondary),
-                ),
-                onTap: () => _openAllocate(context),
-              ),
+              AddRow('Add category', onTap: () => _openAllocate(context)),
             ],
           ),
         if (uncategorised > 0)

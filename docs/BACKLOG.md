@@ -15,10 +15,10 @@
 - Widget tap opens Expenses on whichever month is picked in the app, which may differ from the month the widget shows.
 - Update SPEC 3.3 and 2.4: `home_widget` reloads the widget but cannot write `widget_summary.json`; our own channel does.
 - Lock-screen widget (`accessoryRectangular`, SPEC 6 nice-to-have).
-- Filter chips from SPEC 5.12 that have no behaviour yet: search, Monthly, All accounts, sort. Add each with its feature.
+- Filter chips from SPEC 5.12 that have no behaviour yet: search, Monthly, sort. Add each with its feature.
 - Update SPEC 5.12 or the reference: the radii table says icon tiles 999, the screenshots show rounded squares.
 - Reconcile SPEC 5.12 "the budget pie becomes the Summary donut" with reference 03: the donut shows spend share, so slices match the % pills, and the 5.8 budget pie stays on Analytics, below the calendar (Phase 10).
-- Account chip in the add sheet for manual rows, and the sheet's overflow menu from reference 02. Both need multiple accounts.
+- The add sheet's overflow menu from reference 02.
 - Amounts without empty paise on Activity's hero and Summary, as the references show. Activity's rows and day totals have it (`Money.short`). SPEC 4.1 keeps `₹1,23,456.00` elsewhere.
 - Decide whether to replace the 8 older categories on an existing install with the new SPEC 5.14 expense seed. The migration only adds the 2 income seeds.
 - The SPEC 5.14 filter has no Uncategorised tile: any subset hides uncategorised rows. The Activity Uncategorised chip needs the filter on All.
@@ -41,3 +41,6 @@
 - Remove the old Phase 11 `Documents/perf.txt` from the iPhone.
 - Receipt scan and voice entry: the scan and mic buttons on the reference widget. No such features exist, so those slots open Activity and Analytics.
 - iOS 26 interactive snippet for quick add (SPEC 5.19): category chips and Save in one card. Phase 13 uses the step-by-step prompts.
+- Phase 16, with the UPI credit template: a transfer between two own accounts can bring two messages with the same ref, amount and date. The second guard in 5.1 would drop one as a duplicate, so it must also compare the account's last 4 digits or the type. It cannot happen with today's templates, as the credit one reads no ref.
+- A bank choice on an account. Accounts made in the app name no bank, so two of them cannot share the same last 4 digits even at different banks. Needed once a second bank has a parser.
+- Restore: refuse a backup whose default account setting names no account. Paisa cannot write one.

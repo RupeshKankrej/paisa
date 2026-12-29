@@ -43,27 +43,38 @@ class CategoryAvatar extends StatelessWidget {
               ),
       );
     }
-    return Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(AppRadii.round),
-        border: Border.all(
-          color: category == null ? Colors.grey : Color(category.color),
-          width: 2,
-        ),
-      ),
-      child: category == null
-          ? const Icon(Icons.help_outline, color: Colors.grey)
-          : Text(
-              category.emoji,
-              style: const TextStyle(fontSize: 20),
-              semanticsLabel: '',
-            ),
-    );
+    return RingAvatar(category?.emoji, category?.color);
   }
+}
+
+/// An emoji in a ring of its colour, or a grey placeholder.
+class RingAvatar extends StatelessWidget {
+  const RingAvatar(this.emoji, this.color, {super.key});
+
+  final String? emoji;
+  final int? color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 44,
+    height: 44,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: context.palette.surface,
+      borderRadius: BorderRadius.circular(AppRadii.round),
+      border: Border.all(
+        color: color == null ? Colors.grey : Color(color!),
+        width: 2,
+      ),
+    ),
+    child: emoji == null
+        ? const Icon(Icons.help_outline, color: Colors.grey)
+        : Text(
+            emoji!,
+            style: const TextStyle(fontSize: 20),
+            semanticsLabel: '',
+          ),
+  );
 }
 
 /// The Expense/Income control. Takes the width its parent gives it.

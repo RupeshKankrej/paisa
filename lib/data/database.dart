@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../core/period.dart';
+import '../domain/accounts.dart';
 import '../domain/categories.dart';
 import '../domain/models.dart';
 import '../domain/parser/parser.dart';
@@ -30,6 +31,18 @@ class Categories extends Table {
   TextColumn get emoji => text().withDefault(const Constant('🎯'))();
   TextColumn get type =>
       textEnum<CategoryType>().withDefault(const Constant('expense'))();
+  IntColumn get sortOrder => integer()();
+  BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
+}
+
+class Accounts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  TextColumn get kind => textEnum<AccountKind>()();
+  TextColumn get emoji => text()();
+  IntColumn get color => integer()(); // ARGB
+  TextColumn get last4 => text().nullable()();
+  TextColumn get bank => textEnum<Bank>().nullable()();
   IntColumn get sortOrder => integer()();
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
 }
@@ -70,6 +83,7 @@ class Transactions extends Table {
       integer().nullable().references(Categories, #id)();
   TextColumn get note => text().nullable()();
   TextColumn get rawText => text().nullable()();
+  IntColumn get accountId => integer().nullable().references(Accounts, #id)();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
@@ -91,6 +105,7 @@ class IngestLog extends Table {
     Categories,
     Budgets,
     Salary,
+    Accounts,
     Transactions,
     IngestLog,
     Settings,
@@ -101,7 +116,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -114,8 +129,14 @@ class AppDatabase extends _$AppDatabase {
         ]),
       );
       await into(trackedSenders).insert(_seedSender);
+      await _addFirstAccount();
     },
     onUpgrade: (m, from, to) async {
+      if (from < 6) {
+        // First, as later steps read transactions with every current column.
+        await m.createTable(accounts);
+        await m.addColumn(transactions, transactions.accountId);
+      }
       if (from < 2) {
         await m.createTable(settings);
         await into(trackedSenders).insert(_seedSender);
@@ -154,9 +175,34 @@ class AppDatabase extends _$AppDatabase {
         );
       }
       if (from < 5) await moveSmsPartyToNote();
+      if (from < 6) await _addFirstAccount();
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
+
+  /// SPEC 5.20: one salary account, the default, holding every existing row, with
+  /// the last 4 digits most of them carry.
+  Future<void> _addFirstAccount() async {
+    final top = await customSelect(
+      'SELECT account_last4, bank FROM transactions '
+      'WHERE account_last4 IS NOT NULL GROUP BY account_last4, bank '
+      'ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT 1',
+    ).getSingleOrNull();
+    final look = accountDefaults[AccountKind.salary]!;
+    final id = await into(accounts).insert(
+      AccountsCompanion.insert(
+        name: salaryAccountName,
+        kind: AccountKind.salary,
+        emoji: look.emoji,
+        color: look.color,
+        last4: Value(top?.read<String>('account_last4')),
+        bank: Value(Bank.values.asNameMap()[top?.read<String?>('bank')]),
+        sortOrder: 0,
+      ),
+    );
+    await customStatement('UPDATE transactions SET account_id = ?', [id]);
+    await setSetting(_defaultAccountKey, '$id');
+  }
 
   /// SPEC 5.18: the party moves from name to note, unless the user renamed the
   /// row or gave it a note. Share rows hold bank SMS text too, so they move.
@@ -250,8 +296,13 @@ class AppDatabase extends _$AppDatabase {
         .watchSingle();
   }
 
-  Future<void> addTransaction(TransactionsCompanion row) =>
-      into(transactions).insert(row);
+  /// A row that names no account goes to the default one (SPEC 5.20).
+  Future<void> addTransaction(TransactionsCompanion row) async =>
+      into(transactions).insert(
+        row.accountId.present
+            ? row
+            : row.copyWith(accountId: Value(await defaultAccountId())),
+      );
 
   Future<void> updateTransaction(int id, TransactionsCompanion changes) =>
       (update(transactions)..where((t) => t.id.equals(id))).write(
@@ -408,6 +459,124 @@ class AppDatabase extends _$AppDatabase {
     }
   });
 
+  /// In the user's order. Archived ones too, as their rows still count.
+  Stream<List<Account>> watchAccounts() => (select(
+    accounts,
+  )..orderBy([(a) => OrderingTerm(expression: a.sortOrder)])).watch();
+
+  Stream<int?> watchDefaultAccountId() =>
+      watchSetting(_defaultAccountKey).map((v) => int.tryParse(v ?? ''));
+
+  Future<int?> defaultAccountId() async {
+    final row = await (select(
+      settings,
+    )..where((s) => s.key.equals(_defaultAccountKey))).getSingleOrNull();
+    return int.tryParse(row?.value ?? '');
+  }
+
+  /// The account a bank message belongs to (SPEC 5.20), archived or not: its
+  /// rows must not turn up in another account's figures.
+  Future<int?> accountForMessage(String last4, Bank bank) async {
+    final matches = await (select(
+      accounts,
+    )..where((a) => a.last4.equals(last4))).get();
+    for (final a in matches) {
+      if (sameBank(a.bank, bank)) return a.id;
+    }
+    return defaultAccountId();
+  }
+
+  Expression<bool> _movable(String last4, Bank? bank, int? id) =>
+      transactions.accountLast4.equals(last4) &
+      (bank == null
+          ? const Constant(true)
+          : transactions.bank.isNull() | transactions.bank.equalsValue(bank)) &
+      (id == null
+          ? const Constant(true)
+          : transactions.accountId.isNull() |
+                transactions.accountId.equals(id).not());
+
+  /// Rows carrying [last4] that are not in account [id], null for a new one.
+  Future<int> countRowsToMove(String last4, Bank? bank, int? id) =>
+      transactions.count(where: (_) => _movable(last4, bank, id)).getSingle();
+
+  /// Adds an account, or changes [existing]. [moveRows] also brings over the
+  /// rows that carry its last 4 digits.
+  Future<int> saveAccount({
+    Account? existing,
+    required String name,
+    required AccountKind kind,
+    required String emoji,
+    required int color,
+    required String? last4,
+    bool moveRows = false,
+  }) => transaction(() async {
+    final row = AccountsCompanion(
+      name: Value(name.trim()),
+      kind: Value(kind),
+      emoji: Value(emoji),
+      color: Value(color),
+      last4: Value(last4),
+    );
+    final int id;
+    if (existing == null) {
+      final all = await select(accounts).get();
+      final last = all.fold(-1, (a, c) => a > c.sortOrder ? a : c.sortOrder);
+      id = await into(accounts)
+          .insert(row.copyWith(sortOrder: Value(last + 1)));
+    } else {
+      id = existing.id;
+      await (update(accounts)..where((a) => a.id.equals(id))).write(row);
+    }
+    if (moveRows && last4 != null) {
+      await (update(
+        transactions,
+      )..where((_) => _movable(last4, existing?.bank, id))).write(
+        TransactionsCompanion(
+          accountId: Value(id),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    }
+    return id;
+  });
+
+  /// [ids] in their new order.
+  Future<void> reorderAccounts(List<int> ids) => transaction(() async {
+    for (final (i, id) in ids.indexed) {
+      await (update(accounts)..where((a) => a.id.equals(id))).write(
+        AccountsCompanion(sortOrder: Value(i)),
+      );
+    }
+  });
+
+  Future<void> setDefaultAccount(int id) =>
+      setSetting(_defaultAccountKey, '$id');
+
+  Future<int> countAccountTransactions(int id) =>
+      transactions.count(where: (t) => t.accountId.equals(id)).getSingle();
+
+  /// The default account cannot be archived or deleted (SPEC 5.20).
+  Future<void> setAccountArchived(int id, bool archived) =>
+      transaction(() async {
+        if (archived) await _refuseDefault(id);
+        await (update(accounts)..where((a) => a.id.equals(id))).write(
+          AccountsCompanion(isArchived: Value(archived)),
+        );
+      });
+
+  /// Only for an account with no transactions; the foreign key refuses others.
+  Future<void> deleteAccount(int id) => transaction(() async {
+    await _refuseDefault(id);
+    await (delete(accounts)..where((a) => a.id.equals(id))).go();
+  });
+
+  Future<void> _refuseDefault(int id) async {
+    if (await defaultAccountId() == id) {
+      throw StateError('The default account must stay.');
+    }
+  }
+
   /// Null means all categories. Kept across launches until cleared (SPEC 5.14).
   Stream<Set<int>?> watchCategoryFilter() =>
       (select(settings)..where((s) => s.key.equals(_categoryFilterKey)))
@@ -435,6 +604,7 @@ class AppDatabase extends _$AppDatabase {
 }
 
 const _salaryDayKey = 'salary_day';
+const _defaultAccountKey = 'default_account';
 const _categoryFilterKey = 'category_filter';
 
 final _seedSender = TrackedSendersCompanion.insert(
