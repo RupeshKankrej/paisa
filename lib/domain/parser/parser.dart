@@ -6,6 +6,7 @@ import '../../core/money.dart';
 import '../models.dart';
 import 'template.dart';
 import 'templates/hdfc.dart';
+import 'templates/hdfc_email.dart';
 
 class ParsedMessage {
   const ParsedMessage({
@@ -96,7 +97,7 @@ String fingerprintOf(String normalised) =>
     sha256.convert(utf8.encode(normalised)).toString();
 
 List<MessageTemplate> _templatesFor(Bank bank) => switch (bank) {
-  Bank.hdfc => hdfcTemplates,
+  Bank.hdfc => [...hdfcTemplates, ...hdfcEmailTemplates],
 };
 
 /// Changes when a format is added or altered, so that messages which matched
@@ -116,6 +117,11 @@ ParsedMessage? parseMessage(String message, Bank bank) {
   for (final template in _templatesFor(bank)) {
     final match = template.pattern.firstMatch(words);
     if (match == null) continue;
+    // Two payments in one email: reading only the first would lose the other.
+    if (template.isEmail &&
+        template.pattern.allMatches(words).any((m) => m[0] != match[0])) {
+      return null;
+    }
     final amount = Money.tryParse(match.namedGroup('amount')!);
     final date = parseMessageDate(match.namedGroup('date')!);
     if (amount == null || date == null) return null;
