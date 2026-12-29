@@ -37,7 +37,7 @@ Status: built on branch `phase-16-balances` (from `phase-15-accounts`), not merg
 6. The "Spent and remaining" widget after a transfer: the month's line also says how much moved, and is readable.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-29 (`a6fa990`), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied, so the figures are for Rupesh to check. The profiles still expire on 2027-01-05.
+- Installed on the iPhone 15 on 2026-12-29 (`a6fa990`), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures and confirmed they look right. The profiles still expire on 2027-01-05.
 - The UPI credit template was built from the wording noted in the backlog, part of which was cut there; a real one still has to confirm it. The one already in Unparsed is not read again (backlog).
 - No bank but HDFC is read. The second bank's name and sample messages are still needed.
 - The add sheet has no time of day, so a row for earlier today, typed after Set balance, still changes the balance. Set balance again corrects it.
