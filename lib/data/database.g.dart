@@ -3729,8 +3729,19 @@ class $HoldingsTable extends Holdings with TableInfo<$HoldingsTable, Holding> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _codeNameMeta = const VerificationMeta(
+    'codeName',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, kind, code];
+  late final GeneratedColumn<String> codeName = GeneratedColumn<String>(
+    'code_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, kind, code, codeName];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -3760,6 +3771,12 @@ class $HoldingsTable extends Holdings with TableInfo<$HoldingsTable, Holding> {
         code.isAcceptableOrUnknown(data['code']!, _codeMeta),
       );
     }
+    if (data.containsKey('code_name')) {
+      context.handle(
+        _codeNameMeta,
+        codeName.isAcceptableOrUnknown(data['code_name']!, _codeNameMeta),
+      );
+    }
     return context;
   }
 
@@ -3787,6 +3804,10 @@ class $HoldingsTable extends Holdings with TableInfo<$HoldingsTable, Holding> {
         DriftSqlType.string,
         data['${effectivePrefix}code'],
       ),
+      codeName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}code_name'],
+      ),
     );
   }
 
@@ -3804,11 +3825,13 @@ class Holding extends DataClass implements Insertable<Holding> {
   final String name;
   final HoldingKind kind;
   final String? code;
+  final String? codeName;
   const Holding({
     required this.id,
     required this.name,
     required this.kind,
     this.code,
+    this.codeName,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3821,6 +3844,9 @@ class Holding extends DataClass implements Insertable<Holding> {
     if (!nullToAbsent || code != null) {
       map['code'] = Variable<String>(code);
     }
+    if (!nullToAbsent || codeName != null) {
+      map['code_name'] = Variable<String>(codeName);
+    }
     return map;
   }
 
@@ -3830,6 +3856,9 @@ class Holding extends DataClass implements Insertable<Holding> {
       name: Value(name),
       kind: Value(kind),
       code: code == null && nullToAbsent ? const Value.absent() : Value(code),
+      codeName: codeName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(codeName),
     );
   }
 
@@ -3845,6 +3874,7 @@ class Holding extends DataClass implements Insertable<Holding> {
         serializer.fromJson<String>(json['kind']),
       ),
       code: serializer.fromJson<String?>(json['code']),
+      codeName: serializer.fromJson<String?>(json['codeName']),
     );
   }
   @override
@@ -3857,6 +3887,7 @@ class Holding extends DataClass implements Insertable<Holding> {
         $HoldingsTable.$converterkind.toJson(kind),
       ),
       'code': serializer.toJson<String?>(code),
+      'codeName': serializer.toJson<String?>(codeName),
     };
   }
 
@@ -3865,11 +3896,13 @@ class Holding extends DataClass implements Insertable<Holding> {
     String? name,
     HoldingKind? kind,
     Value<String?> code = const Value.absent(),
+    Value<String?> codeName = const Value.absent(),
   }) => Holding(
     id: id ?? this.id,
     name: name ?? this.name,
     kind: kind ?? this.kind,
     code: code.present ? code.value : this.code,
+    codeName: codeName.present ? codeName.value : this.codeName,
   );
   Holding copyWithCompanion(HoldingsCompanion data) {
     return Holding(
@@ -3877,6 +3910,7 @@ class Holding extends DataClass implements Insertable<Holding> {
       name: data.name.present ? data.name.value : this.name,
       kind: data.kind.present ? data.kind.value : this.kind,
       code: data.code.present ? data.code.value : this.code,
+      codeName: data.codeName.present ? data.codeName.value : this.codeName,
     );
   }
 
@@ -3886,13 +3920,14 @@ class Holding extends DataClass implements Insertable<Holding> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('kind: $kind, ')
-          ..write('code: $code')
+          ..write('code: $code, ')
+          ..write('codeName: $codeName')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, kind, code);
+  int get hashCode => Object.hash(id, name, kind, code, codeName);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3900,7 +3935,8 @@ class Holding extends DataClass implements Insertable<Holding> {
           other.id == this.id &&
           other.name == this.name &&
           other.kind == this.kind &&
-          other.code == this.code);
+          other.code == this.code &&
+          other.codeName == this.codeName);
 }
 
 class HoldingsCompanion extends UpdateCompanion<Holding> {
@@ -3908,17 +3944,20 @@ class HoldingsCompanion extends UpdateCompanion<Holding> {
   final Value<String> name;
   final Value<HoldingKind> kind;
   final Value<String?> code;
+  final Value<String?> codeName;
   const HoldingsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.kind = const Value.absent(),
     this.code = const Value.absent(),
+    this.codeName = const Value.absent(),
   });
   HoldingsCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     required HoldingKind kind,
     this.code = const Value.absent(),
+    this.codeName = const Value.absent(),
   }) : name = Value(name),
        kind = Value(kind);
   static Insertable<Holding> custom({
@@ -3926,12 +3965,14 @@ class HoldingsCompanion extends UpdateCompanion<Holding> {
     Expression<String>? name,
     Expression<String>? kind,
     Expression<String>? code,
+    Expression<String>? codeName,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (kind != null) 'kind': kind,
       if (code != null) 'code': code,
+      if (codeName != null) 'code_name': codeName,
     });
   }
 
@@ -3940,12 +3981,14 @@ class HoldingsCompanion extends UpdateCompanion<Holding> {
     Value<String>? name,
     Value<HoldingKind>? kind,
     Value<String?>? code,
+    Value<String?>? codeName,
   }) {
     return HoldingsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       kind: kind ?? this.kind,
       code: code ?? this.code,
+      codeName: codeName ?? this.codeName,
     );
   }
 
@@ -3966,6 +4009,9 @@ class HoldingsCompanion extends UpdateCompanion<Holding> {
     if (code.present) {
       map['code'] = Variable<String>(code.value);
     }
+    if (codeName.present) {
+      map['code_name'] = Variable<String>(codeName.value);
+    }
     return map;
   }
 
@@ -3975,7 +4021,8 @@ class HoldingsCompanion extends UpdateCompanion<Holding> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('kind: $kind, ')
-          ..write('code: $code')
+          ..write('code: $code, ')
+          ..write('codeName: $codeName')
           ..write(')'))
         .toString();
   }
@@ -4553,8 +4600,25 @@ class $HoldingPricesTable extends HoldingPrices
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _fetchedCodeMeta = const VerificationMeta(
+    'fetchedCode',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, holdingId, at, priceE4];
+  late final GeneratedColumn<String> fetchedCode = GeneratedColumn<String>(
+    'fetched_code',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    holdingId,
+    at,
+    priceE4,
+    fetchedCode,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -4591,6 +4655,15 @@ class $HoldingPricesTable extends HoldingPrices
     } else if (isInserting) {
       context.missing(_priceE4Meta);
     }
+    if (data.containsKey('fetched_code')) {
+      context.handle(
+        _fetchedCodeMeta,
+        fetchedCode.isAcceptableOrUnknown(
+          data['fetched_code']!,
+          _fetchedCodeMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -4616,6 +4689,10 @@ class $HoldingPricesTable extends HoldingPrices
         DriftSqlType.int,
         data['${effectivePrefix}price_e4'],
       )!,
+      fetchedCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fetched_code'],
+      ),
     );
   }
 
@@ -4630,11 +4707,13 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
   final int holdingId;
   final DateTime at;
   final int priceE4;
+  final String? fetchedCode;
   const HoldingPrice({
     required this.id,
     required this.holdingId,
     required this.at,
     required this.priceE4,
+    this.fetchedCode,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4643,6 +4722,9 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
     map['holding_id'] = Variable<int>(holdingId);
     map['at'] = Variable<DateTime>(at);
     map['price_e4'] = Variable<int>(priceE4);
+    if (!nullToAbsent || fetchedCode != null) {
+      map['fetched_code'] = Variable<String>(fetchedCode);
+    }
     return map;
   }
 
@@ -4652,6 +4734,9 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
       holdingId: Value(holdingId),
       at: Value(at),
       priceE4: Value(priceE4),
+      fetchedCode: fetchedCode == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fetchedCode),
     );
   }
 
@@ -4665,6 +4750,7 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
       holdingId: serializer.fromJson<int>(json['holdingId']),
       at: serializer.fromJson<DateTime>(json['at']),
       priceE4: serializer.fromJson<int>(json['priceE4']),
+      fetchedCode: serializer.fromJson<String?>(json['fetchedCode']),
     );
   }
   @override
@@ -4675,6 +4761,7 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
       'holdingId': serializer.toJson<int>(holdingId),
       'at': serializer.toJson<DateTime>(at),
       'priceE4': serializer.toJson<int>(priceE4),
+      'fetchedCode': serializer.toJson<String?>(fetchedCode),
     };
   }
 
@@ -4683,11 +4770,13 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
     int? holdingId,
     DateTime? at,
     int? priceE4,
+    Value<String?> fetchedCode = const Value.absent(),
   }) => HoldingPrice(
     id: id ?? this.id,
     holdingId: holdingId ?? this.holdingId,
     at: at ?? this.at,
     priceE4: priceE4 ?? this.priceE4,
+    fetchedCode: fetchedCode.present ? fetchedCode.value : this.fetchedCode,
   );
   HoldingPrice copyWithCompanion(HoldingPricesCompanion data) {
     return HoldingPrice(
@@ -4695,6 +4784,9 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
       holdingId: data.holdingId.present ? data.holdingId.value : this.holdingId,
       at: data.at.present ? data.at.value : this.at,
       priceE4: data.priceE4.present ? data.priceE4.value : this.priceE4,
+      fetchedCode: data.fetchedCode.present
+          ? data.fetchedCode.value
+          : this.fetchedCode,
     );
   }
 
@@ -4704,13 +4796,14 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
           ..write('id: $id, ')
           ..write('holdingId: $holdingId, ')
           ..write('at: $at, ')
-          ..write('priceE4: $priceE4')
+          ..write('priceE4: $priceE4, ')
+          ..write('fetchedCode: $fetchedCode')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, holdingId, at, priceE4);
+  int get hashCode => Object.hash(id, holdingId, at, priceE4, fetchedCode);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4718,7 +4811,8 @@ class HoldingPrice extends DataClass implements Insertable<HoldingPrice> {
           other.id == this.id &&
           other.holdingId == this.holdingId &&
           other.at == this.at &&
-          other.priceE4 == this.priceE4);
+          other.priceE4 == this.priceE4 &&
+          other.fetchedCode == this.fetchedCode);
 }
 
 class HoldingPricesCompanion extends UpdateCompanion<HoldingPrice> {
@@ -4726,17 +4820,20 @@ class HoldingPricesCompanion extends UpdateCompanion<HoldingPrice> {
   final Value<int> holdingId;
   final Value<DateTime> at;
   final Value<int> priceE4;
+  final Value<String?> fetchedCode;
   const HoldingPricesCompanion({
     this.id = const Value.absent(),
     this.holdingId = const Value.absent(),
     this.at = const Value.absent(),
     this.priceE4 = const Value.absent(),
+    this.fetchedCode = const Value.absent(),
   });
   HoldingPricesCompanion.insert({
     this.id = const Value.absent(),
     required int holdingId,
     required DateTime at,
     required int priceE4,
+    this.fetchedCode = const Value.absent(),
   }) : holdingId = Value(holdingId),
        at = Value(at),
        priceE4 = Value(priceE4);
@@ -4745,12 +4842,14 @@ class HoldingPricesCompanion extends UpdateCompanion<HoldingPrice> {
     Expression<int>? holdingId,
     Expression<DateTime>? at,
     Expression<int>? priceE4,
+    Expression<String>? fetchedCode,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (holdingId != null) 'holding_id': holdingId,
       if (at != null) 'at': at,
       if (priceE4 != null) 'price_e4': priceE4,
+      if (fetchedCode != null) 'fetched_code': fetchedCode,
     });
   }
 
@@ -4759,12 +4858,14 @@ class HoldingPricesCompanion extends UpdateCompanion<HoldingPrice> {
     Value<int>? holdingId,
     Value<DateTime>? at,
     Value<int>? priceE4,
+    Value<String?>? fetchedCode,
   }) {
     return HoldingPricesCompanion(
       id: id ?? this.id,
       holdingId: holdingId ?? this.holdingId,
       at: at ?? this.at,
       priceE4: priceE4 ?? this.priceE4,
+      fetchedCode: fetchedCode ?? this.fetchedCode,
     );
   }
 
@@ -4783,6 +4884,9 @@ class HoldingPricesCompanion extends UpdateCompanion<HoldingPrice> {
     if (priceE4.present) {
       map['price_e4'] = Variable<int>(priceE4.value);
     }
+    if (fetchedCode.present) {
+      map['fetched_code'] = Variable<String>(fetchedCode.value);
+    }
     return map;
   }
 
@@ -4792,7 +4896,8 @@ class HoldingPricesCompanion extends UpdateCompanion<HoldingPrice> {
           ..write('id: $id, ')
           ..write('holdingId: $holdingId, ')
           ..write('at: $at, ')
-          ..write('priceE4: $priceE4')
+          ..write('priceE4: $priceE4, ')
+          ..write('fetchedCode: $fetchedCode')
           ..write(')'))
         .toString();
   }
@@ -9051,12 +9156,14 @@ typedef $$HoldingsTableCreateCompanionBuilder = HoldingsCompanion Function({
   required String name,
   required HoldingKind kind,
   Value<String?> code,
+  Value<String?> codeName,
 });
 typedef $$HoldingsTableUpdateCompanionBuilder = HoldingsCompanion Function({
   Value<int> id,
   Value<String> name,
   Value<HoldingKind> kind,
   Value<String?> code,
+  Value<String?> codeName,
 });
 
 final class $$HoldingsTableReferences
@@ -9128,6 +9235,11 @@ class $$HoldingsTableFilterComposer
 
   ColumnFilters<String> get code => $composableBuilder(
     column: $table.code,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get codeName => $composableBuilder(
+    column: $table.codeName,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9210,6 +9322,11 @@ class $$HoldingsTableOrderingComposer
     column: $table.code,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get codeName => $composableBuilder(
+    column: $table.codeName,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$HoldingsTableAnnotationComposer
@@ -9232,6 +9349,9 @@ class $$HoldingsTableAnnotationComposer
 
   GeneratedColumn<String> get code =>
       $composableBuilder(column: $table.code, builder: (column) => column);
+
+  GeneratedColumn<String> get codeName =>
+      $composableBuilder(column: $table.codeName, builder: (column) => column);
 
   Expression<T> tradesRefs<T extends Object>(
     Expression<T> Function($$TradesTableAnnotationComposer a) f,
@@ -9310,23 +9430,33 @@ class $$HoldingsTableTableManager
               $$HoldingsTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$HoldingsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<String> name = const Value.absent(),
-            Value<HoldingKind> kind = const Value.absent(),
-            Value<String?> code = const Value.absent(),
-          }) => HoldingsCompanion(id: id, name: name, kind: kind, code: code),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<HoldingKind> kind = const Value.absent(),
+                Value<String?> code = const Value.absent(),
+                Value<String?> codeName = const Value.absent(),
+              }) => HoldingsCompanion(
+                id: id,
+                name: name,
+                kind: kind,
+                code: code,
+                codeName: codeName,
+              ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required String name,
                 required HoldingKind kind,
                 Value<String?> code = const Value.absent(),
+                Value<String?> codeName = const Value.absent(),
               }) => HoldingsCompanion.insert(
                 id: id,
                 name: name,
                 kind: kind,
                 code: code,
+                codeName: codeName,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -9868,6 +9998,7 @@ typedef $$HoldingPricesTableCreateCompanionBuilder =
       required int holdingId,
       required DateTime at,
       required int priceE4,
+      Value<String?> fetchedCode,
     });
 typedef $$HoldingPricesTableUpdateCompanionBuilder =
     HoldingPricesCompanion Function({
@@ -9875,6 +10006,7 @@ typedef $$HoldingPricesTableUpdateCompanionBuilder =
       Value<int> holdingId,
       Value<DateTime> at,
       Value<int> priceE4,
+      Value<String?> fetchedCode,
     });
 
 final class $$HoldingPricesTableReferences
@@ -9927,6 +10059,11 @@ class $$HoldingPricesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get fetchedCode => $composableBuilder(
+    column: $table.fetchedCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$HoldingsTableFilterComposer get holdingId {
     final $$HoldingsTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -9975,6 +10112,11 @@ class $$HoldingPricesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get fetchedCode => $composableBuilder(
+    column: $table.fetchedCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$HoldingsTableOrderingComposer get holdingId {
     final $$HoldingsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -10016,6 +10158,11 @@ class $$HoldingPricesTableAnnotationComposer
 
   GeneratedColumn<int> get priceE4 =>
       $composableBuilder(column: $table.priceE4, builder: (column) => column);
+
+  GeneratedColumn<String> get fetchedCode => $composableBuilder(
+    column: $table.fetchedCode,
+    builder: (column) => column,
+  );
 
   $$HoldingsTableAnnotationComposer get holdingId {
     final $$HoldingsTableAnnotationComposer composer = $composerBuilder(
@@ -10073,11 +10220,13 @@ class $$HoldingPricesTableTableManager
                 Value<int> holdingId = const Value.absent(),
                 Value<DateTime> at = const Value.absent(),
                 Value<int> priceE4 = const Value.absent(),
+                Value<String?> fetchedCode = const Value.absent(),
               }) => HoldingPricesCompanion(
                 id: id,
                 holdingId: holdingId,
                 at: at,
                 priceE4: priceE4,
+                fetchedCode: fetchedCode,
               ),
           createCompanionCallback:
               ({
@@ -10085,11 +10234,13 @@ class $$HoldingPricesTableTableManager
                 required int holdingId,
                 required DateTime at,
                 required int priceE4,
+                Value<String?> fetchedCode = const Value.absent(),
               }) => HoldingPricesCompanion.insert(
                 id: id,
                 holdingId: holdingId,
                 at: at,
                 priceE4: priceE4,
+                fetchedCode: fetchedCode,
               ),
           withReferenceMapper: (p0) => p0
               .map(

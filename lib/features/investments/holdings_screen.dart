@@ -16,6 +16,7 @@ import '../expenses/entries.dart';
 import '../expenses/expenses_screen.dart';
 import 'holding_edit_sheet.dart';
 import 'holding_entry_sheet.dart';
+import 'prices_screen.dart';
 
 /// What each kind is called, one and many, and how it looks.
 const holdingKinds = {
@@ -269,6 +270,7 @@ class _HoldingsScreenState extends ConsumerState<HoldingsScreen>
                 ),
               ],
             ),
+            if (widget.kind == HoldingKind.fund) const PriceStatusCard(),
           ],
         ),
       ),
@@ -285,7 +287,8 @@ class _HoldingsScreenState extends ConsumerState<HoldingsScreen>
           ? ''
           : price == null
           ? 'No price yet'
-          : '${Money.price(price.priceE4)} on ${dayOf(price.at)}',
+          : '${Money.price(price.priceE4)} on ${dayOf(price.at)}'
+                '${price.isFetched ? ' · AMFI' : ''}',
       value: h.value,
       invested: h.position.invested,
       onTap: () => _open(
@@ -402,7 +405,8 @@ class _HoldingScreenState extends ConsumerState<HoldingScreen>
             ),
           ),
         Text(
-          'At ${Money.price(price!.priceE4)}, the price of ${dayOf(price.at)}',
+          'At ${Money.price(price!.priceE4)}, '
+          "${price.isFetched ? "AMFI's" : 'the'} price of ${dayOf(price.at)}",
           key: const Key('holding-price'),
           textAlign: TextAlign.center,
           style: caption,
@@ -445,6 +449,11 @@ class _HoldingScreenState extends ConsumerState<HoldingScreen>
             ],
           ),
         ),
+      if (h.holding.kind == HoldingKind.fund)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: GroupedCard(children: [FundLinkTile(h.holding)]),
+        ),
     ];
   }
 
@@ -472,11 +481,11 @@ class _HoldingScreenState extends ConsumerState<HoldingScreen>
           },
           child: switch (entry) {
             final Trade t => _tradeTile(h, t, delete),
-            _ => NeutralTile(
+            final HoldingPrice entry => NeutralTile(
               emoji: '🏷️',
               title: 'Price',
-              detail: 'Of one unit',
-              amount: Money.price((entry as HoldingPrice).priceE4),
+              detail: entry.isFetched ? 'From AMFI' : 'Typed in',
+              amount: Money.price(entry.priceE4),
               onTap: () => openHoldingEntry(
                 context,
                 ref,
@@ -486,6 +495,7 @@ class _HoldingScreenState extends ConsumerState<HoldingScreen>
                 onDelete: delete,
               ),
             ),
+            _ => throw StateError('Not an entry'),
           },
         );
       },

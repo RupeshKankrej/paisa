@@ -4,7 +4,7 @@ Oct 30, 2026 · @Rupesh
 
 ## 1. Overview
 
-A personal expense tracker for iPhone (Android later) that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend in v1.
+A personal expense tracker for iPhone (Android later) that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend in v1. It goes online for one thing only, and only once turned on: mutual fund prices (5.23).
 
 **Done means:** the app runs on Rupesh's iPhone 15 from a TestFlight or direct Xcode install, ingests HDFC debit/credit SMS automatically via a Shortcuts automation, supports manual expenses, budgets, all dashboards listed below, and has a home-screen widget.
 
@@ -97,9 +97,9 @@ paisa/
 | `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
 | `balance_points` | id, account\_id, at, amount\_paise | Phase 16 (5.21). What an account held at a moment; balances are computed from these, never stored |
 | `transfers` | id, from\_account, to\_account, amount\_paise, occurred\_at, note, from\_message, to\_message | Phase 16 (5.21). Never in `transactions`, so no total picks them up. The two message columns hold the transaction rows a transfer was marked from, as JSON, to put them back |
-| `holdings` | id, name, kind (fund/stock), code (nullable) | Phase 17 (5.22). Units, cost and value are computed, never stored. The code is for Phase 18 |
+| `holdings` | id, name, kind (fund/stock), code (nullable), code\_name (nullable) | Phase 17 (5.22). Units, cost and value are computed, never stored. `code_name` is the fund's name at AMFI as picked by the user (5.23); while it is null the code is only a typed note |
 | `trades` | id, holding\_id, type (opening/buy/sell), units\_e4, amount\_paise, occurred\_at, account\_id (nullable), message | Phase 17 (5.22). Never in `transactions`. `account_id` is the account that paid or was paid; `message` holds the transaction row it was marked from, as JSON |
-| `holding_prices` | id, holding\_id, at, price\_e4 | Phase 17 (5.22). Every price that was set, with its date |
+| `holding_prices` | id, holding\_id, at, price\_e4, fetched\_code (nullable) | Phase 17 (5.22). Every price, with its date. `fetched_code` is the fund code it was fetched for (5.23), null for a typed one |
 | `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed) | Dedup store: fingerprint = SHA-256 of normalised raw text; also keeps `ref_no` when present |
 
 `month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise; units and unit prices are integers in ten-thousandths (`_e4`). A credit from the tracked account is **income**; a debit is an **expense**. A transfer between own accounts is neither (5.21), nor is buying or selling an investment (5.22).
@@ -138,7 +138,7 @@ Build in this order. Phase 0 is a spike that de-risks the only part we cannot co
 | 15. Accounts | Several accounts of kind salary or savings (5.20): `accounts` table and `transactions.account_id` with a migration, the Accounts tab's list with add, edit, archive and reorder, an account chip in the add/edit sheet, one current account that Activity, Summary, Budget and Analytics show, salary and limits per account, bank messages routed by last 4 digits, account names in the exports | After the upgrade every existing row is in one salary account and every total on every tab is unchanged; a second account can be added and used, and nothing of one account shows in another; a message with its last 4 digits lands in it; an old backup still restores |
 | 16. Balances | Running balances for savings, Set balance, transfers and the combined total (5.21); templates for the bank messages that fail today | A savings balance worked by hand over two months matches and does not reset; a transfer changes both accounts and no spending or income figure |
 | 17. Investments | Stocks and mutual funds with prices typed in (5.22), counted in the combined total | Units, invested amount, value and gain match a hand-worked example |
-| 18. Automatic prices | Daily mutual fund prices, and stock prices if a reliable free source exists (5.23) | Works offline with the last known prices and their date; nothing but fund or stock codes leaves the phone |
+| 18. Automatic prices | Daily mutual fund prices, and stock prices if a reliable free source exists (5.23) | Works offline with the last known prices and their date; nothing but fund or stock codes leaves the phone. Built for funds, and not even codes leave it; no source for stocks may be used (5.23) |
 
 ### 4.1 Working agreement for Claude Code
 
@@ -225,7 +225,7 @@ All charts use fl\_chart and the same month/date pickers. Empty states show a sh
 
 ### 5.9 Settings
 
-Tracked senders · Salary default · Categories (manage, reorder, archive) · Unparsed messages · Month boundary (5.11) · Export: Excel per month (5.10), CSV, JSON · Backup/restore · About. No login, no cloud sync in v1.
+Tracked senders · Salary default · Categories (manage, reorder, archive) · Unparsed messages · Month boundary (5.11) · Automatic prices (5.23) · Export: Excel per month (5.10), CSV, JSON · Backup/restore · About. No login, no cloud sync in v1.
 
 ### 5.10 Monthly Excel export
 
@@ -437,7 +437,7 @@ Agreed with Rupesh on 2026-12-29, with a sketch of the Accounts tab. Changed the
 
 ### 5.22 Investments (Phase 17)
 
-Stocks and mutual funds, with units and prices typed in by the user. Paisa shows figures only: no advice, ratings or suggestions. Nothing goes online.
+Stocks and mutual funds, with units and prices typed in by the user. Paisa shows figures only: no advice, ratings or suggestions. Fund prices can also be fetched (5.23).
 
 **Data.** `holdings`, `trades` and `holding_prices` (3.2). Names are unique, case-insensitive. Units and prices have at most four decimals and eight digits before the point, kept as integers in ten-thousandths; money is integer paise. The maths is in `lib/domain/holdings.dart` and uses no doubles.
 
@@ -464,7 +464,35 @@ Stocks and mutual funds, with units and prices typed in by the user. Paisa shows
 
 ### 5.23 Automatic prices (Phase 18)
 
-A price refresh at most once a day, and a manual one. Mutual funds first; stocks only from a source that is free and allowed for this use, to be checked before building. Off until the user turns it on. Requests carry fund or stock codes only, never amounts, units or names. Offline, the last price and its date stay.
+Mutual fund prices from AMFI, off until the user turns them on. Stock prices stay typed in. Rupesh agreed to this, and to nothing else going online, on 2026-12-29.
+
+**Sources, checked 2026-12-29 on their own pages.**
+
+| Source | Finding | Result |
+| --- | --- | --- |
+| AMFI, funds | Its [NAV Download page](https://www.amfiindia.com/net-asset-value/nav-download) links [NAVAll.txt](https://portal.amfiindia.com/spages/NAVAll.txt): every fund's latest price in one text file, over https, with no account or key. 1.5 MB, sent compressed, 14,573 lines with a fund. `;` between eight columns: code, two ISINs, name, plan, option, price, date (`29-Dec-2026`). At 23:16 IST most prices were that day's, and the file was 17 minutes old; AMFI's pages that could be read give no update time. The [terms](https://www.amfiindia.com/terms-of-use) allow personal, non-commercial use, do not mention automatic downloads, and forbid publishing the content or storing a significant part of the site | Used |
+| NSE, stocks | The [terms](https://www.nseindia.com/static/nse-terms-of-use) prohibit any "systematic or automated data collection" | Not used |
+| BSE, stocks | The [disclaimer](https://www.bseindia.com/static/about/disclaimer) prohibits reproducing its data, and its site refuses automated requests | Not used |
+
+No other stock source that is official, free and without an account or key was found; unofficial and scraped ones are not used. Under AMFI's terms the app is for personal use: publishing it would need AMFI's consent. A third-party mirror was not needed.
+
+**What is sent.** One `GET` of that file, the same for everyone: no query, body, cookie or account, and the user agent `Dart`. Funds are looked up on the phone, so not even their codes leave it. AMFI sees the internet address and the time, as any site does, and the setting says so. The list is kept in memory only; the database gets just the linked funds' prices.
+
+**When.** While the setting is off, nothing. While on: by itself on opening Paisa or coming back to it, at most once a calendar day and only with a linked fund, plus Refresh and searching for a fund. A failed try, a manual refresh and a search count as the day's. No background work. Turning it off keeps prices and links. The setting is in backups like every other one.
+
+**Linking.** On a fund's page or in the setting: search AMFI's list by name or code, and pick. The search starts with the holding's name, but nothing is linked until it is picked. A code typed in before Phase 18 is a note, not a link. Picking another fund removes the prices fetched for the earlier one, as they were never this fund's; removing the link keeps them. Typed prices are never removed.
+
+**The rule for a fetched price** (`stepFor` in `lib/domain/fund_prices.dart`). It is dated the day the list gives, never the day of the download. By day, not time:
+- A price typed in for that day or a later one stays, and the fetched one is not stored. If one is typed later for a day that has a fetched price, the typed one is used.
+- A fetched price of that day is replaced when the list corrects it. An older one than the last fetched is not stored.
+- Refused: a day in the future, and more than ten times up or down from the last price before that day. The fund then says so, and the price can be typed in.
+- Changing a fetched price by hand makes it a typed one.
+
+The price's line says "AMFI's price" and the history says "From AMFI" or "Typed in".
+
+**Reading the list.** https only, certificate checked, no redirect followed, 30 seconds, at most 8 MB unpacked. Prices become integers in ten-thousandths without a double; the few with more decimals are rounded, halves up. "N.A.", zero, negative, more than eight digits before the point and unreadable dates drop that line only. A file without its column names, or whose last line is not whole, is refused. All prices are stored together or none.
+
+**Failure.** Every price stays as it was. The status says in a sentence what went wrong, with the date and time of the last good update and Refresh.
 
 ## 6. iOS home-screen widget
 
@@ -492,5 +520,5 @@ A WidgetKit extension (SwiftUI) that reads `widget_summary.json` from the App Gr
 - [ ] Month boundary is now a user toggle (5.11). Should the salary-day picker default to the day your HDFC credit usually lands, or stay blank until set?
 - [ ] Default category list: keep the seed in 3.2 or start from your own?
 - [ ] Which bank is the second account with? If not HDFC, Phase 15 or 16 needs sample messages with the personal details changed.
-- [ ] May Paisa go online for prices (Phase 18)? It is fully offline until then.
+- [x] May Paisa go online for prices (Phase 18)? Yes, on 2026-12-29, for prices only (5.23).
 - [ ] App name: keep "Paisa" or pick another before Phase 1 (bundle ID and App Group ID derive from it).

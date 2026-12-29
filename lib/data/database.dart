@@ -6,6 +6,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import '../core/period.dart';
 import '../domain/accounts.dart';
 import '../domain/categories.dart';
+import '../domain/fund_prices.dart';
 import '../domain/holdings.dart';
 import '../domain/models.dart';
 import '../domain/parser/parser.dart';
@@ -82,7 +83,10 @@ class Holdings extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text()();
   TextColumn get kind => textEnum<HoldingKind>()();
-  TextColumn get code => text().nullable()(); // for Phase 18's prices
+  TextColumn get code => text().nullable()(); // a fund's at AMFI, or a note
+  // The fund's name at AMFI, as picked by the user (SPEC 5.23). While null,
+  // [code] is only a note that was typed in, and fetches nothing.
+  TextColumn get codeName => text().nullable()();
 }
 
 /// A holding's starting units, purchases and sales. Apart from transactions,
@@ -105,6 +109,12 @@ class HoldingPrices extends Table {
   IntColumn get holdingId => integer().references(Holdings, #id)();
   DateTimeColumn get at => dateTime()();
   IntColumn get priceE4 => integer()(); // ten-thousandths of a rupee
+  // The fund code it was fetched for; null when it was typed in.
+  TextColumn get fetchedCode => text().nullable()();
+}
+
+extension FetchedPrice on HoldingPrice {
+  bool get isFetched => fetchedCode != null;
 }
 
 TransactionRow? _heldRow(String? json) => json == null
@@ -239,7 +249,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -308,6 +318,10 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(holdings);
         await m.createTable(trades);
         await m.createTable(holdingPrices);
+      } else if (from < 10) {
+        // Older ones just got these tables with every current column.
+        await m.addColumn(holdings, holdings.codeName);
+        await m.addColumn(holdingPrices, holdingPrices.fetchedCode);
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -729,8 +743,63 @@ class AppDatabase extends _$AppDatabase {
       name: Value(name.trim()),
       kind: Value(kind),
       code: Value(code),
+      // Only a fund can be linked.
+      codeName: kind == HoldingKind.fund
+          ? const Value.absent()
+          : const Value(null),
     ),
   );
+
+  /// Links a fund to [nav], or clears its link. Prices fetched for another fund
+  /// go, as they were never this one's; clearing keeps the prices.
+  Future<void> linkHolding(int id, FundNav? nav) => transaction(() async {
+    await (update(holdings)..where((h) => h.id.equals(id))).write(
+      HoldingsCompanion(code: Value(nav?.code), codeName: Value(nav?.name)),
+    );
+    if (nav == null) return;
+    await (delete(holdingPrices)..where(
+          (p) => p.holdingId.equals(id) & p.fetchedCode.equals(nav.code).not(),
+        ))
+        .go();
+  });
+
+  Future<List<Holding>> linkedHoldings() =>
+      (select(holdings)..where((h) => h.codeName.isNotNull())).get();
+
+  /// Gives every linked fund its price from [funds], by the rule in [stepFor].
+  /// Returns the ids of those it had no usable price for.
+  Future<Set<int>> applyFundPrices(Map<String, FundNav> funds, DateTime now) =>
+      transaction(() async {
+        final skipped = <int>{};
+        for (final h in await linkedHoldings()) {
+          final nav = funds[h.code];
+          final known = await (select(
+            holdingPrices,
+          )..where((p) => p.holdingId.equals(h.id))).get();
+          final step = nav == null
+              ? PriceStep.refuse
+              : stepFor(nav, [
+                  for (final p in known)
+                    (priceE4: p.priceE4, at: p.at, fetched: p.isFetched),
+                ], now);
+          if (step == PriceStep.refuse) skipped.add(h.id);
+          if (nav == null || step != PriceStep.store) continue;
+          for (final p in known) {
+            // The source corrected the day's price.
+            if (p.isFetched && dayOnly(p.at) == nav.on) await deletePrice(p.id);
+          }
+          await into(holdingPrices).insert(
+            HoldingPricesCompanion.insert(
+              holdingId: h.id,
+              // Midday keeps it on its day in any time zone.
+              at: nav.on.copyWith(hour: 12),
+              priceE4: nav.priceE4,
+              fetchedCode: Value(nav.code),
+            ),
+          );
+        }
+        return skipped;
+      });
 
   /// With its trades, which also leaves the accounts that paid for them, and
   /// its prices.
@@ -794,7 +863,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> restoreTrade(Trade trade) =>
       _keepingUnits(trade.holdingId, () => into(trades).insert(trade));
 
-  /// Adds a price, or changes [existing].
+  /// Adds a price typed in, or changes [existing], which makes it typed in.
   Future<void> savePrice(
     int holding,
     int price,
@@ -805,6 +874,7 @@ class AppDatabase extends _$AppDatabase {
       holdingId: Value(holding),
       at: Value(at),
       priceE4: Value(price),
+      fetchedCode: const Value(null),
     );
     return existing == null
         ? into(holdingPrices).insert(row)
@@ -895,6 +965,10 @@ class AppDatabase extends _$AppDatabase {
       (select(settings)..where((s) => s.key.equals(key)))
           .watchSingleOrNull()
           .map((row) => row?.value);
+
+  Future<String?> setting(String key) async => (await (select(
+    settings,
+  )..where((s) => s.key.equals(key))).getSingleOrNull())?.value;
 
   /// A null [value] removes the row.
   Future<void> setSetting(String key, String? value) => value == null

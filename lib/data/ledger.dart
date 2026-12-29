@@ -1,5 +1,6 @@
 import '../core/period.dart';
 import '../domain/balances.dart';
+import '../domain/fund_prices.dart';
 import '../domain/holdings.dart';
 import '../domain/models.dart';
 import '../domain/parser/parser.dart';
@@ -58,21 +59,31 @@ MovedTotals movedTotals(
 
 /// A holding with its history and what that comes to (SPEC 5.22).
 class HoldingFigures {
-  /// The lists may hold other holdings' too; [prices] is newest first.
+  /// The lists may hold other holdings' too.
   HoldingFigures(
     this.holding,
     Iterable<Trade> trades,
     Iterable<HoldingPrice> prices,
   ) : trades = [...trades.where((t) => t.holdingId == holding.id)],
-      prices = [...prices.where((p) => p.holdingId == holding.id)];
+      prices = [...prices.where((p) => p.holdingId == holding.id)]
+        ..sort((a, b) {
+          final byDay = dayOnly(b.at).compareTo(dayOnly(a.at));
+          if (byDay != 0) return byDay;
+          // What the user typed for a day beats what was fetched for it.
+          if (a.isFetched != b.isFetched) return a.isFetched ? 1 : -1;
+          final byTime = b.at.compareTo(a.at);
+          return byTime != 0 ? byTime : b.id.compareTo(a.id);
+        });
 
   final Holding holding;
   final List<Trade> trades;
+
+  /// The newest first.
   final List<HoldingPrice> prices;
 
   late final position = Position(trades.map((t) => t.entry));
 
-  /// Null until the user has given one.
+  /// Null until there is one.
   HoldingPrice? get price => prices.firstOrNull;
 
   /// Null without a price, and then in no total.

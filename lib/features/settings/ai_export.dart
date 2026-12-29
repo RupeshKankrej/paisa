@@ -35,10 +35,11 @@ Ask me anything you need to know before drawing a conclusion you are unsure of.
 - Transfers between my own accounts are listed on their own. They are neither
   spending nor income, but one out of a salary account does lower what is left of
   that month's salary.
-- Investments are listed on their own, with units and prices I typed in. Buying
-  and selling them is neither spending nor income either, but a purchase from a
-  salary account lowers what is left of that month's salary. They are here to
-  complete the picture; I am not asking for investment advice.
+- Investments are listed on their own. I typed in the units; a price is one I
+  typed in or, for a mutual fund, one AMFI published. Buying and selling them is
+  neither spending nor income either, but a purchase from a salary account lowers
+  what is left of that month's salary. They are here to complete the picture; I
+  am not asking for investment advice.
 ''';
 
 String _rupees(int paise) =>

@@ -1,6 +1,6 @@
 # Paisa
 
-A personal expense tracker for iPhone that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend. Built with Flutter so the same codebase can ship to Android later.
+A personal expense tracker for iPhone that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend; only mutual fund prices can come from the internet, and only if you turn that on. Built with Flutter so the same codebase can ship to Android later.
 
 > Built phase by phase with Claude Code from `docs/SPEC.md`. The spec is the source of truth; this README is the tour.
 
@@ -13,6 +13,7 @@ A personal expense tracker for iPhone that turns bank SMS alerts into categorise
 - **Salary and budgets** — a default monthly salary with per-month overrides; per-category limits that cannot add up to more than the salary.
 - **Month boundary toggle** — calendar month, or salary-day to salary-day (e.g. 28th–27th).
 - **Dashboards** — month-wise income vs expenses, income left (amount or %), day-wise spend, date-range chart, calendar heatmap, budget donut with over-salary handling. Swipe any chart to change period.
+- **Investments** — stocks and mutual funds with units, value and gain. Prices are typed in; fund prices can also be fetched once a day from AMFI, off by default.
 - **Home-screen widget** — WidgetKit widget showing spent / remaining for the current period.
 - **Excel export** — one workbook per month (Expenses, Income, Summary sheets), plus CSV/JSON and SQLite backup/restore.
 - **Dark UI with Liquid Glass** on iOS 26, flat fallback below; honours Reduce Motion and Reduce Transparency.
@@ -95,7 +96,7 @@ The same three run in CI on every pull request (`.github/workflows/flutter-ci.ym
 
 ## Privacy
 
-Everything stays on the device. No accounts, no analytics, no network calls. Bank messages are stored locally only so unparsed ones can be reviewed; account numbers are shown as last-4 only. Exports and backups are files you choose where to send. Real bank messages must never be committed — `docs/samples/real/` and `*.xlsx` are git-ignored.
+Your data stays on the device. No accounts, no analytics. Paisa makes no network calls unless you turn on Settings → Automatic prices: it then downloads AMFI's public list of all mutual fund prices, at most once a day by itself or when you ask, and finds your funds in it on the phone. The request carries nothing about you or your funds; AMFI sees your internet address, as any site does. Stock prices are always typed in, as the exchanges do not allow apps to collect them. Bank messages are stored locally only so unparsed ones can be reviewed; account numbers are shown as last-4 only. Exports and backups are files you choose where to send. Real bank messages must never be committed — `docs/samples/real/` and `*.xlsx` are git-ignored.
 
 ## Roadmap
 

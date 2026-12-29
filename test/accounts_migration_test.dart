@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart'
@@ -16,6 +17,7 @@ import 'package:paisa/app/router.dart';
 import 'package:paisa/app/shell_widgets.dart';
 import 'package:paisa/data/database.dart';
 import 'package:paisa/data/ledger.dart';
+import 'package:paisa/data/price_updates.dart';
 import 'package:paisa/data/providers.dart';
 import 'package:paisa/domain/budget.dart' show sumPaise;
 import 'package:paisa/domain/models.dart';
@@ -33,6 +35,9 @@ final _schema7 = File('test/fixtures/schema_7.sql').readAsStringSync();
 
 /// After the Phase 16 build, which is on the iPhone.
 final _schema8 = File('test/fixtures/schema_8.sql').readAsStringSync();
+
+/// After the Phase 17 build, which is on the iPhone.
+final _schema9 = File('test/fixtures/schema_9.sql').readAsStringSync();
 
 /// What that build showed for its savings account. Recorded by running it.
 const _savingsBefore = <String, List<String>>{
@@ -507,6 +512,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     bool openSavings = false,
+    bool openHoldings = false,
   }) async {
     Future<void> settle() async {
       await tester.runAsync(
@@ -565,6 +571,11 @@ void main() {
         ),
       ),
       ('Entries', find.text('Rainy day')),
+      if (openHoldings) ...[
+        ('Back', find.byType(BackButton)),
+        ('Funds', find.text('Mutual funds')),
+        ('Fund', find.text('Sample Index Fund')),
+      ],
     ]) {
       await tester.tap(tap);
       await settle();
@@ -644,6 +655,24 @@ void main() {
     });
   }
 
+  // The phone has schema 9. What it showed was recorded by running that build.
+  final phase17 = jsonDecode(
+    File('test/fixtures/schema_9_shown.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final account in [1, 2]) {
+    testWidgets('from schema 9, account $account shows what it did', (
+      tester,
+    ) async {
+      final v9 = opened(_schema9);
+      addTearDown(v9.close);
+      await v9.setCurrentAccount(account);
+      expect(
+        await amountsOf(tester, v9, openSavings: true, openHoldings: true),
+        phase17['$account'],
+      );
+    });
+  }
+
   test('schema 7 to 8 adds empty tables and changes no row', () async {
     final v7 = opened(_schema7);
     addTearDown(v7.close);
@@ -719,6 +748,32 @@ void main() {
     );
     expect(await v8.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
   });
+
+  test(
+    'schema 9 to 10 changes no row, and links and fetches nothing',
+    () async {
+      final v9 = opened(_schema9);
+      addTearDown(v9.close);
+      for (final table in v9.allTables) {
+        expect(
+          await v9.select(table).get(),
+          hasLength(
+            'INSERT INTO "${table.actualTableName}" '
+                .allMatches(_schema9)
+                .length,
+          ),
+          reason: table.actualTableName,
+        );
+      }
+      final [fund, stock] = await v9.holdingFigures();
+      expect((fund.holding.code, stock.holding.code), ('100001', 'SAMPLE'));
+      expect(fund.prices.map((p) => p.priceE4), [523456, 451234]);
+      expect(fund.prices.every((p) => !p.isFetched), isTrue);
+      // A code noted before is not a link, and automatic prices are off.
+      expect(await v9.linkedHoldings(), isEmpty);
+      expect(await v9.setting(autoPricesKey), isNull);
+    },
+  );
 
   group('schema 6 to 7: salary and limits go to', () {
     Future<void> expectOwner(String change, int owner) async {
@@ -802,6 +857,7 @@ void main() {
     (6, _schema6),
     (7, _schema7),
     (8, _schema8),
+    (9, _schema9),
   ]) {
     test(
       'a schema $version backup restores over accounts made since',
@@ -863,7 +919,7 @@ void main() {
         if (version == 5) await expectUpgraded(live);
         expect(
           await live.watchCurrentAccountId().first,
-          version == 8 ? 1 : isNull,
+          version >= 8 ? 1 : isNull,
         );
         expect((await live.watchSalaryAmounts().first).keys, [1]);
         expect(
@@ -872,13 +928,13 @@ void main() {
         );
         expect(
           await live.select(live.transfers).get(),
-          hasLength(version == 8 ? 2 : 0),
+          hasLength(version >= 8 ? 2 : 0),
         );
         expect(
           await live.select(live.balancePoints).get(),
-          hasLength(version == 8 ? 1 : 0),
+          hasLength(version >= 8 ? 1 : 0),
         );
-        expect(await live.holdingFigures(), isEmpty);
+        expect(await live.holdingFigures(), hasLength(version == 9 ? 2 : 0));
         expect(
           await live.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,

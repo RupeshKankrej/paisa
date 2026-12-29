@@ -1,5 +1,49 @@
 # Progress
 
+## Phase 18: Automatic prices (2026-12-29)
+
+Status: built on branch `phase-18-prices` (from Phase 17), not merged or pushed. SPEC 5.23. **Not on the iPhone, which has Phase 17 (schema 9).**
+
+### What was built
+- **Sources:** AMFI's own daily file for funds. **No automatic stock prices:** NSE's terms forbid automated collection and BSE's forbid reproducing its data. Links and findings are in SPEC 5.23.
+- **Setting:** Settings → Automatic prices, off by default. It says what is sent and to whom. While it is off nothing goes online.
+- **Refresh:** by itself once a day at most, on opening Paisa or coming back to it, and only with a linked fund; Refresh on the Mutual funds list and in the setting.
+- **Linking:** "Price from AMFI" on a fund's page: search, pick, or remove the link.
+- **Prices:** pure Dart in `lib/domain/fund_prices.dart`; the download is `lib/data/nav_download.dart`, the only file that can go online, which a test checks.
+- **Data:** schema 10 adds `holdings.code_name` and `holding_prices.fetched_code`, both empty for existing rows. Backups from schema 5 to 9 restore.
+
+### Decisions
+- The whole list is downloaded and searched on the phone, so not even fund codes are sent. It is kept in memory only, as AMFI's terms bar storing much of its site.
+- A price typed in for the same day or later always wins.
+- Fund codes typed in during Phase 17 were labelled a note, so they do not become links by themselves. The search starts with them.
+- The edit sheet no longer asks for a fund code; the link replaces it. A stock keeps its symbol as a note.
+- A failed automatic try counts as the day's, so a bad connection is not asked again and again. Refresh always works.
+- A price more than ten times up or down from the last one is refused, and the fund says so.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 430 passed, 36 more than Phase 17; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_9.sql` and what the Phase 17 build showed for it were recorded before any change. After the upgrade every amount is the same: the four tabs for two months, Accounts, the savings entries, the fund list and the fund's page, for both accounts.
+- Off, offline, timeout, redirect, truncated, oversized (also when compressed) and malformed answers, and the exact bytes of the request, against a local server and an invented file.
+- **One live check of AMFI** with the app's own code from a script on the Mac, 2026-12-29 at about 23:20 IST: downloaded in 0.8 s, read in 0.07 s, 14,326 funds; the 247 lines left out all have a price of 0.
+- Rendered with invented data: every new screen in light and dark, iPhone SE and 15, normal and 1.35x text. No overflow.
+- The iOS app builds for the simulator. It was not run there or on the iPhone.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every figure is as before, and Settings → Automatic prices is Off.
+2. Turn it on, open one fund → Price from AMFI, and pick the one on your statement (Direct or Regular, Growth or IDCW). Its price and date match the fund's own app.
+3. The history shows the new price "From AMFI" and the old ones "Typed in".
+4. Close and open Paisa twice: the "Last updated" time does not move the second time. Refresh moves it.
+5. Flight mode → Refresh: a short message, the last good date, and no price changes.
+6. Open Paisa the next day: the price is newer without doing anything.
+7. Type today's price for a linked fund, then Refresh: yours stays.
+8. VoiceOver on the switch, Refresh and the search results.
+
+### Open issues
+- Not run on the iPhone or in the simulator, so the download has not been tried from iOS itself.
+- AMFI may change the file. Paisa then says it cannot read it and prices stay as they were.
+- Two funds in the list can have the same name and differ only in code and price; compare the price before picking.
+- After a merger or split of a fund, its code or price can change by more than the rule allows; the fund's page then says that it has no usable price.
+
 ## Phase 17: Investments (2026-12-29)
 
 Status: built on branch `phase-17-investments` (from `phase-16-balances`), not merged or pushed. SPEC 5.22. **Not on the iPhone, which has Phase 16 (schema 8).**
@@ -40,7 +84,7 @@ Status: built on branch `phase-17-investments` (from `phase-16-balances`), not m
 - A purchase typed in with an account and its bank message both count until the message is marked and joined. Paisa offers the match but does nothing by itself.
 - A holding's name is cut in its page's title at large text; the list shows two lines of it.
 - What past sales made is not shown, only the gain on what is still held.
-- Automatic prices are Phase 18 and still need Rupesh's yes to going online.
+- Automatic prices are Phase 18; Rupesh said yes to going online for them on 2026-12-29.
 
 ## Phase 16: Balances (2026-12-29)
 

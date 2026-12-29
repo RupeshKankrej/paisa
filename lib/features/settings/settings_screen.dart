@@ -7,9 +7,11 @@ import '../../app/shell_widgets.dart';
 import '../../core/money.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
+import '../../data/price_updates.dart';
 import '../../data/providers.dart';
 import '../../domain/models.dart';
 import '../budgets/manage_categories_screen.dart';
+import '../investments/prices_screen.dart';
 import 'data_section.dart';
 import '../../app/glass.dart';
 
@@ -167,6 +169,21 @@ class SettingsScreen extends ConsumerWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => const ManageCategoriesScreen(),
                   ),
+                ),
+              ),
+            ],
+          ),
+          const _SectionTitle('Investments'),
+          GroupedCard(
+            children: [
+              _Row(
+                icon: Icons.sell_outlined,
+                title: 'Automatic prices',
+                value: ref.watch(autoPricesProvider).value ?? false
+                    ? 'On'
+                    : 'Off',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const PricesScreen()),
                 ),
               ),
             ],

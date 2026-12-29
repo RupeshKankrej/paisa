@@ -51,3 +51,5 @@
 - Dividends of a holding, linked to it. They are income like any other credit today.
 - A new bank message could offer to join the purchase typed in for it, as a transfer's second message does.
 - A full name for a holding on its own page when the title cuts it.
+- Automatic stock prices, if a source turns up that is official, free, needs no account and allows it. NSE and BSE do not (SPEC 5.23, checked 2026-12-29).
+- The ISIN in the fund search. Two funds in AMFI's list can have the same name, plan and option, and differ only in code and price.

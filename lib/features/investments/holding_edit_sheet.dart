@@ -39,7 +39,12 @@ class _HoldingSheet extends ConsumerStatefulWidget {
 
 class _HoldingSheetState extends ConsumerState<_HoldingSheet> {
   late final _name = TextEditingController(text: widget.existing?.holding.name);
-  late final _code = TextEditingController(text: widget.existing?.holding.code);
+  // A linked fund's code is no use to a stock.
+  late final _code = TextEditingController(
+    text: widget.existing?.holding.codeName == null
+        ? widget.existing?.holding.code
+        : null,
+  );
   final _units = TextEditingController();
   final _invested = TextEditingController();
   final _price = TextEditingController();
@@ -65,7 +70,7 @@ class _HoldingSheetState extends ConsumerState<_HoldingSheet> {
       id = await db.addHolding(
         name: _name.text,
         kind: _kind,
-        code: code.isEmpty ? null : code,
+        code: _kind == HoldingKind.fund || code.isEmpty ? null : code,
         units: Money.tryParseUnits(_units.text) ?? 0,
         invested: Money.tryParse(_invested.text) ?? 0,
         price: Money.tryParseUnits(_price.text),
@@ -76,7 +81,11 @@ class _HoldingSheetState extends ConsumerState<_HoldingSheet> {
         id,
         name: _name.text,
         kind: _kind,
-        code: code.isEmpty ? null : code,
+        code: _kind == HoldingKind.fund
+            ? existing.code
+            : code.isEmpty
+            ? null
+            : code,
       );
     }
     if (mounted) Navigator.of(context).pop(id);
@@ -264,14 +273,14 @@ class _HoldingSheetState extends ConsumerState<_HoldingSheet> {
                       'Without one, this is not counted in your total balance.',
                 ),
               ],
-              _field(
-                'code',
-                _code,
-                _kind == HoldingKind.fund
-                    ? 'Fund code (optional)'
-                    : 'Stock symbol (optional)',
-                helper: 'Only a note for now. Paisa does not look up prices.',
-              ),
+              // A fund's is set by linking it, on its own page (SPEC 5.23).
+              if (_kind == HoldingKind.stock)
+                _field(
+                  'code',
+                  _code,
+                  'Stock symbol (optional)',
+                  helper: 'Only a note. Stock prices are typed in.',
+                ),
               Row(
                 spacing: 8,
                 children: [
