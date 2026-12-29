@@ -11,7 +11,7 @@ enum TradeType { opening, buy, sell }
 
 enum CategoryType { expense, income }
 
-enum TransactionSource { sms, manual, share }
+enum TransactionSource { sms, manual, share, email }
 
 enum IngestStatus { parsed, ignored, failed }
 

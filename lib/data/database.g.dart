@@ -4974,6 +4974,95 @@ class $IngestLogTable extends IngestLog
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _receivedAtMeta = const VerificationMeta(
+    'receivedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> receivedAt = GeneratedColumn<DateTime>(
+    'received_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<TransactionSource?, String>
+  source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  ).withConverter<TransactionSource?>($IngestLogTable.$convertersourcen);
+  @override
+  late final GeneratedColumnWithTypeConverter<TransactionType?, String> type =
+      GeneratedColumn<String>(
+        'type',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<TransactionType?>($IngestLogTable.$convertertypen);
+  static const VerificationMeta _amountPaiseMeta = const VerificationMeta(
+    'amountPaise',
+  );
+  @override
+  late final GeneratedColumn<int> amountPaise = GeneratedColumn<int>(
+    'amount_paise',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _paidOnMeta = const VerificationMeta('paidOn');
+  @override
+  late final GeneratedColumn<DateTime> paidOn = GeneratedColumn<DateTime>(
+    'paid_on',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _accountLast4Meta = const VerificationMeta(
+    'accountLast4',
+  );
+  @override
+  late final GeneratedColumn<String> accountLast4 = GeneratedColumn<String>(
+    'account_last4',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<Bank?, String> bank =
+      GeneratedColumn<String>(
+        'bank',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<Bank?>($IngestLogTable.$converterbankn);
+  static const VerificationMeta _sameAsMeta = const VerificationMeta('sameAs');
+  @override
+  late final GeneratedColumn<int> sameAs = GeneratedColumn<int>(
+    'same_as',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _askAboutMeta = const VerificationMeta(
+    'askAbout',
+  );
+  @override
+  late final GeneratedColumn<int> askAbout = GeneratedColumn<int>(
+    'ask_about',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4982,6 +5071,15 @@ class $IngestLogTable extends IngestLog
     status,
     refNo,
     rawText,
+    receivedAt,
+    source,
+    type,
+    amountPaise,
+    paidOn,
+    accountLast4,
+    bank,
+    sameAs,
+    askAbout,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5029,6 +5127,48 @@ class $IngestLogTable extends IngestLog
         rawText.isAcceptableOrUnknown(data['raw_text']!, _rawTextMeta),
       );
     }
+    if (data.containsKey('received_at')) {
+      context.handle(
+        _receivedAtMeta,
+        receivedAt.isAcceptableOrUnknown(data['received_at']!, _receivedAtMeta),
+      );
+    }
+    if (data.containsKey('amount_paise')) {
+      context.handle(
+        _amountPaiseMeta,
+        amountPaise.isAcceptableOrUnknown(
+          data['amount_paise']!,
+          _amountPaiseMeta,
+        ),
+      );
+    }
+    if (data.containsKey('paid_on')) {
+      context.handle(
+        _paidOnMeta,
+        paidOn.isAcceptableOrUnknown(data['paid_on']!, _paidOnMeta),
+      );
+    }
+    if (data.containsKey('account_last4')) {
+      context.handle(
+        _accountLast4Meta,
+        accountLast4.isAcceptableOrUnknown(
+          data['account_last4']!,
+          _accountLast4Meta,
+        ),
+      );
+    }
+    if (data.containsKey('same_as')) {
+      context.handle(
+        _sameAsMeta,
+        sameAs.isAcceptableOrUnknown(data['same_as']!, _sameAsMeta),
+      );
+    }
+    if (data.containsKey('ask_about')) {
+      context.handle(
+        _askAboutMeta,
+        askAbout.isAcceptableOrUnknown(data['ask_about']!, _askAboutMeta),
+      );
+    }
     return context;
   }
 
@@ -5064,6 +5204,48 @@ class $IngestLogTable extends IngestLog
         DriftSqlType.string,
         data['${effectivePrefix}raw_text'],
       ),
+      receivedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}received_at'],
+      ),
+      source: $IngestLogTable.$convertersourcen.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}source'],
+        ),
+      ),
+      type: $IngestLogTable.$convertertypen.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}type'],
+        ),
+      ),
+      amountPaise: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount_paise'],
+      ),
+      paidOn: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}paid_on'],
+      ),
+      accountLast4: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}account_last4'],
+      ),
+      bank: $IngestLogTable.$converterbankn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}bank'],
+        ),
+      ),
+      sameAs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}same_as'],
+      ),
+      askAbout: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ask_about'],
+      ),
     );
   }
 
@@ -5074,6 +5256,20 @@ class $IngestLogTable extends IngestLog
 
   static JsonTypeConverter2<IngestStatus, String, String> $converterstatus =
       const EnumNameConverter<IngestStatus>(IngestStatus.values);
+  static JsonTypeConverter2<TransactionSource, String, String>
+  $convertersource = const EnumNameConverter<TransactionSource>(
+    TransactionSource.values,
+  );
+  static JsonTypeConverter2<TransactionSource?, String?, String?>
+  $convertersourcen = JsonTypeConverter2.asNullable($convertersource);
+  static JsonTypeConverter2<TransactionType, String, String> $convertertype =
+      const EnumNameConverter<TransactionType>(TransactionType.values);
+  static JsonTypeConverter2<TransactionType?, String?, String?>
+  $convertertypen = JsonTypeConverter2.asNullable($convertertype);
+  static JsonTypeConverter2<Bank, String, String> $converterbank =
+      const EnumNameConverter<Bank>(Bank.values);
+  static JsonTypeConverter2<Bank?, String?, String?> $converterbankn =
+      JsonTypeConverter2.asNullable($converterbank);
 }
 
 class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
@@ -5083,6 +5279,15 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
   final IngestStatus status;
   final String? refNo;
   final String? rawText;
+  final DateTime? receivedAt;
+  final TransactionSource? source;
+  final TransactionType? type;
+  final int? amountPaise;
+  final DateTime? paidOn;
+  final String? accountLast4;
+  final Bank? bank;
+  final int? sameAs;
+  final int? askAbout;
   const IngestLogRow({
     required this.id,
     required this.fingerprint,
@@ -5090,6 +5295,15 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
     required this.status,
     this.refNo,
     this.rawText,
+    this.receivedAt,
+    this.source,
+    this.type,
+    this.amountPaise,
+    this.paidOn,
+    this.accountLast4,
+    this.bank,
+    this.sameAs,
+    this.askAbout,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5108,6 +5322,39 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
     if (!nullToAbsent || rawText != null) {
       map['raw_text'] = Variable<String>(rawText);
     }
+    if (!nullToAbsent || receivedAt != null) {
+      map['received_at'] = Variable<DateTime>(receivedAt);
+    }
+    if (!nullToAbsent || source != null) {
+      map['source'] = Variable<String>(
+        $IngestLogTable.$convertersourcen.toSql(source),
+      );
+    }
+    if (!nullToAbsent || type != null) {
+      map['type'] = Variable<String>(
+        $IngestLogTable.$convertertypen.toSql(type),
+      );
+    }
+    if (!nullToAbsent || amountPaise != null) {
+      map['amount_paise'] = Variable<int>(amountPaise);
+    }
+    if (!nullToAbsent || paidOn != null) {
+      map['paid_on'] = Variable<DateTime>(paidOn);
+    }
+    if (!nullToAbsent || accountLast4 != null) {
+      map['account_last4'] = Variable<String>(accountLast4);
+    }
+    if (!nullToAbsent || bank != null) {
+      map['bank'] = Variable<String>(
+        $IngestLogTable.$converterbankn.toSql(bank),
+      );
+    }
+    if (!nullToAbsent || sameAs != null) {
+      map['same_as'] = Variable<int>(sameAs);
+    }
+    if (!nullToAbsent || askAbout != null) {
+      map['ask_about'] = Variable<int>(askAbout);
+    }
     return map;
   }
 
@@ -5123,6 +5370,29 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
       rawText: rawText == null && nullToAbsent
           ? const Value.absent()
           : Value(rawText),
+      receivedAt: receivedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(receivedAt),
+      source: source == null && nullToAbsent
+          ? const Value.absent()
+          : Value(source),
+      type: type == null && nullToAbsent ? const Value.absent() : Value(type),
+      amountPaise: amountPaise == null && nullToAbsent
+          ? const Value.absent()
+          : Value(amountPaise),
+      paidOn: paidOn == null && nullToAbsent
+          ? const Value.absent()
+          : Value(paidOn),
+      accountLast4: accountLast4 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(accountLast4),
+      bank: bank == null && nullToAbsent ? const Value.absent() : Value(bank),
+      sameAs: sameAs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sameAs),
+      askAbout: askAbout == null && nullToAbsent
+          ? const Value.absent()
+          : Value(askAbout),
     );
   }
 
@@ -5140,6 +5410,21 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
       ),
       refNo: serializer.fromJson<String?>(json['refNo']),
       rawText: serializer.fromJson<String?>(json['rawText']),
+      receivedAt: serializer.fromJson<DateTime?>(json['receivedAt']),
+      source: $IngestLogTable.$convertersourcen.fromJson(
+        serializer.fromJson<String?>(json['source']),
+      ),
+      type: $IngestLogTable.$convertertypen.fromJson(
+        serializer.fromJson<String?>(json['type']),
+      ),
+      amountPaise: serializer.fromJson<int?>(json['amountPaise']),
+      paidOn: serializer.fromJson<DateTime?>(json['paidOn']),
+      accountLast4: serializer.fromJson<String?>(json['accountLast4']),
+      bank: $IngestLogTable.$converterbankn.fromJson(
+        serializer.fromJson<String?>(json['bank']),
+      ),
+      sameAs: serializer.fromJson<int?>(json['sameAs']),
+      askAbout: serializer.fromJson<int?>(json['askAbout']),
     );
   }
   @override
@@ -5154,6 +5439,21 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
       ),
       'refNo': serializer.toJson<String?>(refNo),
       'rawText': serializer.toJson<String?>(rawText),
+      'receivedAt': serializer.toJson<DateTime?>(receivedAt),
+      'source': serializer.toJson<String?>(
+        $IngestLogTable.$convertersourcen.toJson(source),
+      ),
+      'type': serializer.toJson<String?>(
+        $IngestLogTable.$convertertypen.toJson(type),
+      ),
+      'amountPaise': serializer.toJson<int?>(amountPaise),
+      'paidOn': serializer.toJson<DateTime?>(paidOn),
+      'accountLast4': serializer.toJson<String?>(accountLast4),
+      'bank': serializer.toJson<String?>(
+        $IngestLogTable.$converterbankn.toJson(bank),
+      ),
+      'sameAs': serializer.toJson<int?>(sameAs),
+      'askAbout': serializer.toJson<int?>(askAbout),
     };
   }
 
@@ -5164,6 +5464,15 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
     IngestStatus? status,
     Value<String?> refNo = const Value.absent(),
     Value<String?> rawText = const Value.absent(),
+    Value<DateTime?> receivedAt = const Value.absent(),
+    Value<TransactionSource?> source = const Value.absent(),
+    Value<TransactionType?> type = const Value.absent(),
+    Value<int?> amountPaise = const Value.absent(),
+    Value<DateTime?> paidOn = const Value.absent(),
+    Value<String?> accountLast4 = const Value.absent(),
+    Value<Bank?> bank = const Value.absent(),
+    Value<int?> sameAs = const Value.absent(),
+    Value<int?> askAbout = const Value.absent(),
   }) => IngestLogRow(
     id: id ?? this.id,
     fingerprint: fingerprint ?? this.fingerprint,
@@ -5171,6 +5480,15 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
     status: status ?? this.status,
     refNo: refNo.present ? refNo.value : this.refNo,
     rawText: rawText.present ? rawText.value : this.rawText,
+    receivedAt: receivedAt.present ? receivedAt.value : this.receivedAt,
+    source: source.present ? source.value : this.source,
+    type: type.present ? type.value : this.type,
+    amountPaise: amountPaise.present ? amountPaise.value : this.amountPaise,
+    paidOn: paidOn.present ? paidOn.value : this.paidOn,
+    accountLast4: accountLast4.present ? accountLast4.value : this.accountLast4,
+    bank: bank.present ? bank.value : this.bank,
+    sameAs: sameAs.present ? sameAs.value : this.sameAs,
+    askAbout: askAbout.present ? askAbout.value : this.askAbout,
   );
   IngestLogRow copyWithCompanion(IngestLogCompanion data) {
     return IngestLogRow(
@@ -5184,6 +5502,21 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
       status: data.status.present ? data.status.value : this.status,
       refNo: data.refNo.present ? data.refNo.value : this.refNo,
       rawText: data.rawText.present ? data.rawText.value : this.rawText,
+      receivedAt: data.receivedAt.present
+          ? data.receivedAt.value
+          : this.receivedAt,
+      source: data.source.present ? data.source.value : this.source,
+      type: data.type.present ? data.type.value : this.type,
+      amountPaise: data.amountPaise.present
+          ? data.amountPaise.value
+          : this.amountPaise,
+      paidOn: data.paidOn.present ? data.paidOn.value : this.paidOn,
+      accountLast4: data.accountLast4.present
+          ? data.accountLast4.value
+          : this.accountLast4,
+      bank: data.bank.present ? data.bank.value : this.bank,
+      sameAs: data.sameAs.present ? data.sameAs.value : this.sameAs,
+      askAbout: data.askAbout.present ? data.askAbout.value : this.askAbout,
     );
   }
 
@@ -5195,14 +5528,38 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
           ..write('ingestedAt: $ingestedAt, ')
           ..write('status: $status, ')
           ..write('refNo: $refNo, ')
-          ..write('rawText: $rawText')
+          ..write('rawText: $rawText, ')
+          ..write('receivedAt: $receivedAt, ')
+          ..write('source: $source, ')
+          ..write('type: $type, ')
+          ..write('amountPaise: $amountPaise, ')
+          ..write('paidOn: $paidOn, ')
+          ..write('accountLast4: $accountLast4, ')
+          ..write('bank: $bank, ')
+          ..write('sameAs: $sameAs, ')
+          ..write('askAbout: $askAbout')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, fingerprint, ingestedAt, status, refNo, rawText);
+  int get hashCode => Object.hash(
+    id,
+    fingerprint,
+    ingestedAt,
+    status,
+    refNo,
+    rawText,
+    receivedAt,
+    source,
+    type,
+    amountPaise,
+    paidOn,
+    accountLast4,
+    bank,
+    sameAs,
+    askAbout,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -5212,7 +5569,16 @@ class IngestLogRow extends DataClass implements Insertable<IngestLogRow> {
           other.ingestedAt == this.ingestedAt &&
           other.status == this.status &&
           other.refNo == this.refNo &&
-          other.rawText == this.rawText);
+          other.rawText == this.rawText &&
+          other.receivedAt == this.receivedAt &&
+          other.source == this.source &&
+          other.type == this.type &&
+          other.amountPaise == this.amountPaise &&
+          other.paidOn == this.paidOn &&
+          other.accountLast4 == this.accountLast4 &&
+          other.bank == this.bank &&
+          other.sameAs == this.sameAs &&
+          other.askAbout == this.askAbout);
 }
 
 class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
@@ -5222,6 +5588,15 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
   final Value<IngestStatus> status;
   final Value<String?> refNo;
   final Value<String?> rawText;
+  final Value<DateTime?> receivedAt;
+  final Value<TransactionSource?> source;
+  final Value<TransactionType?> type;
+  final Value<int?> amountPaise;
+  final Value<DateTime?> paidOn;
+  final Value<String?> accountLast4;
+  final Value<Bank?> bank;
+  final Value<int?> sameAs;
+  final Value<int?> askAbout;
   const IngestLogCompanion({
     this.id = const Value.absent(),
     this.fingerprint = const Value.absent(),
@@ -5229,6 +5604,15 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
     this.status = const Value.absent(),
     this.refNo = const Value.absent(),
     this.rawText = const Value.absent(),
+    this.receivedAt = const Value.absent(),
+    this.source = const Value.absent(),
+    this.type = const Value.absent(),
+    this.amountPaise = const Value.absent(),
+    this.paidOn = const Value.absent(),
+    this.accountLast4 = const Value.absent(),
+    this.bank = const Value.absent(),
+    this.sameAs = const Value.absent(),
+    this.askAbout = const Value.absent(),
   });
   IngestLogCompanion.insert({
     this.id = const Value.absent(),
@@ -5237,6 +5621,15 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
     required IngestStatus status,
     this.refNo = const Value.absent(),
     this.rawText = const Value.absent(),
+    this.receivedAt = const Value.absent(),
+    this.source = const Value.absent(),
+    this.type = const Value.absent(),
+    this.amountPaise = const Value.absent(),
+    this.paidOn = const Value.absent(),
+    this.accountLast4 = const Value.absent(),
+    this.bank = const Value.absent(),
+    this.sameAs = const Value.absent(),
+    this.askAbout = const Value.absent(),
   }) : fingerprint = Value(fingerprint),
        ingestedAt = Value(ingestedAt),
        status = Value(status);
@@ -5247,6 +5640,15 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
     Expression<String>? status,
     Expression<String>? refNo,
     Expression<String>? rawText,
+    Expression<DateTime>? receivedAt,
+    Expression<String>? source,
+    Expression<String>? type,
+    Expression<int>? amountPaise,
+    Expression<DateTime>? paidOn,
+    Expression<String>? accountLast4,
+    Expression<String>? bank,
+    Expression<int>? sameAs,
+    Expression<int>? askAbout,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -5255,6 +5657,15 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
       if (status != null) 'status': status,
       if (refNo != null) 'ref_no': refNo,
       if (rawText != null) 'raw_text': rawText,
+      if (receivedAt != null) 'received_at': receivedAt,
+      if (source != null) 'source': source,
+      if (type != null) 'type': type,
+      if (amountPaise != null) 'amount_paise': amountPaise,
+      if (paidOn != null) 'paid_on': paidOn,
+      if (accountLast4 != null) 'account_last4': accountLast4,
+      if (bank != null) 'bank': bank,
+      if (sameAs != null) 'same_as': sameAs,
+      if (askAbout != null) 'ask_about': askAbout,
     });
   }
 
@@ -5265,6 +5676,15 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
     Value<IngestStatus>? status,
     Value<String?>? refNo,
     Value<String?>? rawText,
+    Value<DateTime?>? receivedAt,
+    Value<TransactionSource?>? source,
+    Value<TransactionType?>? type,
+    Value<int?>? amountPaise,
+    Value<DateTime?>? paidOn,
+    Value<String?>? accountLast4,
+    Value<Bank?>? bank,
+    Value<int?>? sameAs,
+    Value<int?>? askAbout,
   }) {
     return IngestLogCompanion(
       id: id ?? this.id,
@@ -5273,6 +5693,15 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
       status: status ?? this.status,
       refNo: refNo ?? this.refNo,
       rawText: rawText ?? this.rawText,
+      receivedAt: receivedAt ?? this.receivedAt,
+      source: source ?? this.source,
+      type: type ?? this.type,
+      amountPaise: amountPaise ?? this.amountPaise,
+      paidOn: paidOn ?? this.paidOn,
+      accountLast4: accountLast4 ?? this.accountLast4,
+      bank: bank ?? this.bank,
+      sameAs: sameAs ?? this.sameAs,
+      askAbout: askAbout ?? this.askAbout,
     );
   }
 
@@ -5299,6 +5728,39 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
     if (rawText.present) {
       map['raw_text'] = Variable<String>(rawText.value);
     }
+    if (receivedAt.present) {
+      map['received_at'] = Variable<DateTime>(receivedAt.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(
+        $IngestLogTable.$convertersourcen.toSql(source.value),
+      );
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(
+        $IngestLogTable.$convertertypen.toSql(type.value),
+      );
+    }
+    if (amountPaise.present) {
+      map['amount_paise'] = Variable<int>(amountPaise.value);
+    }
+    if (paidOn.present) {
+      map['paid_on'] = Variable<DateTime>(paidOn.value);
+    }
+    if (accountLast4.present) {
+      map['account_last4'] = Variable<String>(accountLast4.value);
+    }
+    if (bank.present) {
+      map['bank'] = Variable<String>(
+        $IngestLogTable.$converterbankn.toSql(bank.value),
+      );
+    }
+    if (sameAs.present) {
+      map['same_as'] = Variable<int>(sameAs.value);
+    }
+    if (askAbout.present) {
+      map['ask_about'] = Variable<int>(askAbout.value);
+    }
     return map;
   }
 
@@ -5310,7 +5772,16 @@ class IngestLogCompanion extends UpdateCompanion<IngestLogRow> {
           ..write('ingestedAt: $ingestedAt, ')
           ..write('status: $status, ')
           ..write('refNo: $refNo, ')
-          ..write('rawText: $rawText')
+          ..write('rawText: $rawText, ')
+          ..write('receivedAt: $receivedAt, ')
+          ..write('source: $source, ')
+          ..write('type: $type, ')
+          ..write('amountPaise: $amountPaise, ')
+          ..write('paidOn: $paidOn, ')
+          ..write('accountLast4: $accountLast4, ')
+          ..write('bank: $bank, ')
+          ..write('sameAs: $sameAs, ')
+          ..write('askAbout: $askAbout')
           ..write(')'))
         .toString();
   }
@@ -10314,6 +10785,15 @@ typedef $$IngestLogTableCreateCompanionBuilder = IngestLogCompanion Function({
   required IngestStatus status,
   Value<String?> refNo,
   Value<String?> rawText,
+  Value<DateTime?> receivedAt,
+  Value<TransactionSource?> source,
+  Value<TransactionType?> type,
+  Value<int?> amountPaise,
+  Value<DateTime?> paidOn,
+  Value<String?> accountLast4,
+  Value<Bank?> bank,
+  Value<int?> sameAs,
+  Value<int?> askAbout,
 });
 typedef $$IngestLogTableUpdateCompanionBuilder = IngestLogCompanion Function({
   Value<int> id,
@@ -10322,6 +10802,15 @@ typedef $$IngestLogTableUpdateCompanionBuilder = IngestLogCompanion Function({
   Value<IngestStatus> status,
   Value<String?> refNo,
   Value<String?> rawText,
+  Value<DateTime?> receivedAt,
+  Value<TransactionSource?> source,
+  Value<TransactionType?> type,
+  Value<int?> amountPaise,
+  Value<DateTime?> paidOn,
+  Value<String?> accountLast4,
+  Value<Bank?> bank,
+  Value<int?> sameAs,
+  Value<int?> askAbout,
 });
 
 class $$IngestLogTableFilterComposer
@@ -10361,6 +10850,54 @@ class $$IngestLogTableFilterComposer
 
   ColumnFilters<String> get rawText => $composableBuilder(
     column: $table.rawText,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get receivedAt => $composableBuilder(
+    column: $table.receivedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<TransactionSource?, TransactionSource, String>
+  get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<TransactionType?, TransactionType, String>
+  get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get paidOn => $composableBuilder(
+    column: $table.paidOn,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get accountLast4 => $composableBuilder(
+    column: $table.accountLast4,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<Bank?, Bank, String> get bank =>
+      $composableBuilder(
+        column: $table.bank,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnFilters<int> get sameAs => $composableBuilder(
+    column: $table.sameAs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get askAbout => $composableBuilder(
+    column: $table.askAbout,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -10403,6 +10940,51 @@ class $$IngestLogTableOrderingComposer
     column: $table.rawText,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get receivedAt => $composableBuilder(
+    column: $table.receivedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get paidOn => $composableBuilder(
+    column: $table.paidOn,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get accountLast4 => $composableBuilder(
+    column: $table.accountLast4,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bank => $composableBuilder(
+    column: $table.bank,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sameAs => $composableBuilder(
+    column: $table.sameAs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get askAbout => $composableBuilder(
+    column: $table.askAbout,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$IngestLogTableAnnotationComposer
@@ -10435,6 +11017,39 @@ class $$IngestLogTableAnnotationComposer
 
   GeneratedColumn<String> get rawText =>
       $composableBuilder(column: $table.rawText, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get receivedAt => $composableBuilder(
+    column: $table.receivedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<TransactionSource?, String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<TransactionType?, String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => column);
+
+  GeneratedColumn<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get paidOn =>
+      $composableBuilder(column: $table.paidOn, builder: (column) => column);
+
+  GeneratedColumn<String> get accountLast4 => $composableBuilder(
+    column: $table.accountLast4,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<Bank?, String> get bank =>
+      $composableBuilder(column: $table.bank, builder: (column) => column);
+
+  GeneratedColumn<int> get sameAs =>
+      $composableBuilder(column: $table.sameAs, builder: (column) => column);
+
+  GeneratedColumn<int> get askAbout =>
+      $composableBuilder(column: $table.askAbout, builder: (column) => column);
 }
 
 class $$IngestLogTableTableManager
@@ -10474,6 +11089,15 @@ class $$IngestLogTableTableManager
                 Value<IngestStatus> status = const Value.absent(),
                 Value<String?> refNo = const Value.absent(),
                 Value<String?> rawText = const Value.absent(),
+                Value<DateTime?> receivedAt = const Value.absent(),
+                Value<TransactionSource?> source = const Value.absent(),
+                Value<TransactionType?> type = const Value.absent(),
+                Value<int?> amountPaise = const Value.absent(),
+                Value<DateTime?> paidOn = const Value.absent(),
+                Value<String?> accountLast4 = const Value.absent(),
+                Value<Bank?> bank = const Value.absent(),
+                Value<int?> sameAs = const Value.absent(),
+                Value<int?> askAbout = const Value.absent(),
               }) => IngestLogCompanion(
                 id: id,
                 fingerprint: fingerprint,
@@ -10481,6 +11105,15 @@ class $$IngestLogTableTableManager
                 status: status,
                 refNo: refNo,
                 rawText: rawText,
+                receivedAt: receivedAt,
+                source: source,
+                type: type,
+                amountPaise: amountPaise,
+                paidOn: paidOn,
+                accountLast4: accountLast4,
+                bank: bank,
+                sameAs: sameAs,
+                askAbout: askAbout,
               ),
           createCompanionCallback:
               ({
@@ -10490,6 +11123,15 @@ class $$IngestLogTableTableManager
                 required IngestStatus status,
                 Value<String?> refNo = const Value.absent(),
                 Value<String?> rawText = const Value.absent(),
+                Value<DateTime?> receivedAt = const Value.absent(),
+                Value<TransactionSource?> source = const Value.absent(),
+                Value<TransactionType?> type = const Value.absent(),
+                Value<int?> amountPaise = const Value.absent(),
+                Value<DateTime?> paidOn = const Value.absent(),
+                Value<String?> accountLast4 = const Value.absent(),
+                Value<Bank?> bank = const Value.absent(),
+                Value<int?> sameAs = const Value.absent(),
+                Value<int?> askAbout = const Value.absent(),
               }) => IngestLogCompanion.insert(
                 id: id,
                 fingerprint: fingerprint,
@@ -10497,6 +11139,15 @@ class $$IngestLogTableTableManager
                 status: status,
                 refNo: refNo,
                 rawText: rawText,
+                receivedAt: receivedAt,
+                source: source,
+                type: type,
+                amountPaise: amountPaise,
+                paidOn: paidOn,
+                accountLast4: accountLast4,
+                bank: bank,
+                sameAs: sameAs,
+                askAbout: askAbout,
               ),
           withReferenceMapper: (p0) => p0
               .map(

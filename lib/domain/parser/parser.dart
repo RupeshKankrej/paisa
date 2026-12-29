@@ -39,6 +39,16 @@ List<MessageTemplate> _templatesFor(Bank bank) => switch (bank) {
   Bank.hdfc => hdfcTemplates,
 };
 
+/// Changes when a format is added or altered, so that messages which matched
+/// none are read again (SPEC 5.24).
+String get formatsVersion => fingerprintOf(
+  [
+    for (final bank in Bank.values)
+      for (final t in _templatesFor(bank))
+        '${bank.name} ${t.type.name} ${t.pattern.pattern}',
+  ].join('\n'),
+);
+
 /// First template that matches wins. A match with an impossible amount or date
 /// returns null, so the message surfaces as failed instead of a wrong expense.
 ParsedMessage? parseMessage(String normalised, Bank bank) {

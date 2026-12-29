@@ -260,6 +260,7 @@ void _writeRows(
         TransactionSource.sms => 'SMS',
         TransactionSource.manual => 'Manual',
         TransactionSource.share => 'Share',
+        TransactionSource.email => 'Email',
       }),
       TextCellValue(r.note ?? ''),
       TextCellValue(r.refNo ?? ''),

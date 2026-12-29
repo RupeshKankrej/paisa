@@ -173,6 +173,22 @@ TradeType tradeTypeOf(TransactionRow row) =>
 /// How far apart a transfer's two messages can be, or a trade and its message.
 const _transferWindow = Duration(days: 2);
 
+/// Wider, as an entry typed in for a message that was not read is often dated
+/// the day it was typed.
+const _typedWindow = Duration(days: 7);
+
+extension MessageFacts on ParsedMessage {
+  /// For the ingest log.
+  IngestLogCompanion facts(Bank bank) => IngestLogCompanion(
+    refNo: Value(refNo),
+    type: Value(type),
+    amountPaise: Value(amountPaise),
+    paidOn: Value(date),
+    accountLast4: Value(accountLast4),
+    bank: Value(bank),
+  );
+}
+
 // COALESCE because SQLite treats NULLs as distinct: allows one default row only.
 @TableIndex.sql(
   "CREATE UNIQUE INDEX budgets_category_month ON budgets (account_id, category_id, COALESCE(month, ''))",
@@ -225,6 +241,24 @@ class IngestLog extends Table {
   TextColumn get refNo => text().nullable()();
   // Failed messages have no transaction, and SPEC 5.1 must still show their text.
   TextColumn get rawText => text().nullable()();
+
+  // Null for messages from before schema 11; a failed one is then dated by
+  // [ingestedAt].
+  DateTimeColumn get receivedAt => dateTime().nullable()();
+  TextColumn get source => textEnum<TransactionSource>().nullable()();
+
+  // What the message said, whatever became of its row since: an edited or
+  // deleted entry must still be known when its payment arrives again.
+  TextColumn get type => textEnum<TransactionType>().nullable()();
+  IntColumn get amountPaise => integer().nullable()();
+  DateTimeColumn get paidOn => dateTime().nullable()();
+  TextColumn get accountLast4 => text().nullable()();
+  TextColumn get bank => textEnum<Bank>().nullable()();
+
+  // Another line of this log: the message this one repeats, and the one the
+  // user is asked about (SPEC 5.24).
+  IntColumn get sameAs => integer().nullable()();
+  IntColumn get askAbout => integer().nullable()();
 }
 
 @DriftDatabase(
@@ -249,7 +283,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -323,9 +357,41 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(holdings, holdings.codeName);
         await m.addColumn(holdingPrices, holdingPrices.fetchedCode);
       }
+      if (from < 11) await _rememberPayments(m);
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
+
+  /// SPEC 5.24: the log learns what each message said, read from the text of
+  /// the row it made. Only the log changes.
+  Future<void> _rememberPayments(Migrator m) async {
+    for (final column in <GeneratedColumn>[
+      ingestLog.receivedAt,
+      ingestLog.source,
+      ingestLog.type,
+      ingestLog.amountPaise,
+      ingestLog.paidOn,
+      ingestLog.accountLast4,
+      ingestLog.bank,
+      ingestLog.sameAs,
+      ingestLog.askAbout,
+    ]) {
+      await m.addColumn(ingestLog, column);
+    }
+    for (final row in [
+      ...await select(transactions).get(),
+      ...await heldRows(),
+    ]) {
+      final (text, bank) = (row.rawText, row.bank);
+      if (text == null || bank == null) continue;
+      final parsed = parseMessage(normaliseMessage(text), bank);
+      if (parsed == null) continue;
+      await (update(ingestLog)..where(
+            (l) => l.fingerprint.equals(fingerprintOf(normaliseMessage(text))),
+          ))
+          .write(parsed.facts(bank).copyWith(source: Value(row.source)));
+    }
+  }
 
   /// SPEC 5.20: one salary account, the default, holding every existing row, with
   /// the last 4 digits most of them carry.
@@ -889,13 +955,44 @@ class AppDatabase extends _$AppDatabase {
   Future<void> restorePrice(HoldingPrice price) =>
       into(holdingPrices).insert(price);
 
+  /// What the user typed in by hand for the payment in [row], a message not yet
+  /// added: a [TransactionRow], [Transfer] or [Trade], or null (SPEC 5.24).
+  Future<Object?> typedMatch(TransactionRow row) async {
+    // It joins this one by itself once it is added.
+    if (await _openTransfer(row, marked: true) != null) return null;
+    final rows =
+        (await (select(transactions)..where(
+                  (t) =>
+                      t.source.equalsValue(TransactionSource.manual) &
+                      t.rawText.isNull() &
+                      t.type.equalsValue(row.type) &
+                      t.amountPaise.equals(row.amountPaise) &
+                      t.accountId.equalsNullable(row.accountId),
+                ))
+                .get())
+            .where((t) => _gap(t.occurredAt, row.occurredAt) <= _typedWindow)
+            .toList()
+          ..sort(
+            (a, b) => _gap(
+              a.occurredAt,
+              row.occurredAt,
+            ).compareTo(_gap(b.occurredAt, row.occurredAt)),
+          );
+    return rows.firstOrNull ??
+        await _openTransfer(row) ??
+        await tradeMatch(row);
+  }
+
   /// The purchase or sale typed in by hand that [row] is the message for: the
-  /// same amount and account, or none named, within two days.
-  Future<Trade?> tradeMatch(TransactionRow row, int holding) async {
+  /// same amount and account, or none named, within two days. Of any holding
+  /// when none is given.
+  Future<Trade?> tradeMatch(TransactionRow row, [int? holding]) async {
     final found =
         await (select(trades)..where(
               (t) =>
-                  t.holdingId.equals(holding) &
+                  (holding == null
+                      ? const Constant(true)
+                      : t.holdingId.equals(holding)) &
                   t.type.equalsValue(tradeTypeOf(row)) &
                   t.amountPaise.equals(row.amountPaise) &
                   t.message.isNull() &

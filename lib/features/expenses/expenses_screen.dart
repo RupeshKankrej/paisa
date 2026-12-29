@@ -14,6 +14,7 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../../domain/row_title.dart';
 import '../budgets/category_picker.dart';
+import '../ingest/messages_screen.dart';
 import '../investments/holding_entry_sheet.dart';
 import '../transfers/transfer_sheet.dart';
 import 'day_bar_chart.dart';
@@ -197,6 +198,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
                 ],
               ),
             ),
+            const QuestionsNotice(),
             // Spread into the ListView, so only days near the screen are built.
             ...transactions.when(
               loading: () => const [

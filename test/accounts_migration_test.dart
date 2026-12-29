@@ -21,6 +21,7 @@ import 'package:paisa/data/price_updates.dart';
 import 'package:paisa/data/providers.dart';
 import 'package:paisa/domain/budget.dart' show sumPaise;
 import 'package:paisa/domain/models.dart';
+import 'package:paisa/features/ingest/ingest.dart';
 import 'package:paisa/features/settings/data_transfer.dart';
 import 'package:paisa/main.dart';
 
@@ -38,6 +39,11 @@ final _schema8 = File('test/fixtures/schema_8.sql').readAsStringSync();
 
 /// After the Phase 17 build, which is on the iPhone.
 final _schema9 = File('test/fixtures/schema_9.sql').readAsStringSync();
+
+/// After the Phase 18 build, which is on the iPhone. It has read bank messages:
+/// one plain, one the user edited, one deleted, one marked as a transfer and one
+/// that no format reads.
+final _schema10 = File('test/fixtures/schema_10.sql').readAsStringSync();
 
 /// What that build showed for its savings account. Recorded by running it.
 const _savingsBefore = <String, List<String>>{
@@ -673,6 +679,74 @@ void main() {
     });
   }
 
+  // The phone has schema 10. Recorded in the same way.
+  final phase18 = jsonDecode(
+    File('test/fixtures/schema_10_shown.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final account in [1, 2]) {
+    testWidgets('from schema 10, account $account shows what it did', (
+      tester,
+    ) async {
+      final v10 = opened(_schema10);
+      addTearDown(v10.close);
+      await v10.setCurrentAccount(account);
+      expect(
+        await amountsOf(tester, v10, openSavings: true, openHoldings: true),
+        phase18['$account'],
+      );
+    });
+  }
+
+  test('schema 10 to 11 changes only the log, which learns what each message '
+      'said', () async {
+    final v10 = opened(_schema10);
+    addTearDown(v10.close);
+    for (final table in v10.allTables) {
+      expect(
+        await v10.select(table).get(),
+        hasLength(
+          'INSERT INTO "${table.actualTableName}" '
+              .allMatches(_schema10)
+              .length,
+        ),
+        reason: table.actualTableName,
+      );
+    }
+    final log = await v10.select(v10.ingestLog).get();
+    expect(log.map((l) => (l.refNo, l.amountPaise, l.accountLast4)), [
+      (null, null, null),
+      ('600000000021', 32000, '0000'),
+      ('600000000022', 61000, '0000'), // the row was edited to 305.00
+      ('600000000023', null, null), // the row was deleted
+      ('600000000024', 500000, '0000'), // held by a transfer
+      (null, null, null),
+    ]);
+    // None of them comes back when its payment is told again.
+    final before = await v10.select(v10.transactions).get();
+    for (final (rs, to, day, ref) in [
+      ('320.00', 'SAMPLE BAKERY', '18/11/26', '600000000021'),
+      ('610.00', 'SAMPLE TAILOR', '18/11/26', '600000000022'),
+      ('75.00', 'SAMPLE KIOSK', '18/11/26', '600000000023'),
+      ('5000.00', 'RAINY DAY', '19/11/26', '600000000024'),
+    ]) {
+      await ingestInbox(
+        v10,
+        jsonEncode({
+          'text':
+              'Again: Sent Rs.$rs From HDFC Bank A/C *0000 To $to On $day '
+              'Ref $ref',
+          'received_at': '2026-12-31T10:00:00Z',
+        }),
+      );
+    }
+    expect(await v10.select(v10.transactions).get(), before);
+    // Of the deleted one only the ref was known, so its text is kept.
+    expect(
+      (await v10.select(v10.ingestLog).get()).skip(6).map((l) => l.rawText),
+      [null, null, contains('SAMPLE KIOSK'), null],
+    );
+  });
+
   test('schema 7 to 8 adds empty tables and changes no row', () async {
     final v7 = opened(_schema7);
     addTearDown(v7.close);
@@ -858,6 +932,7 @@ void main() {
     (7, _schema7),
     (8, _schema8),
     (9, _schema9),
+    (10, _schema10),
   ]) {
     test(
       'a schema $version backup restores over accounts made since',
@@ -913,7 +988,11 @@ void main() {
           ),
         );
         final work = '${dir.path}/work.sqlite';
-        final count = version == 5 ? 10 : 14;
+        final count = version == 5
+            ? 10
+            : version == 10
+            ? 16
+            : 14;
         expect(await prepareRestore(backup, work, live.schemaVersion), count);
         await applyRestore(live, work);
         if (version == 5) await expectUpgraded(live);
@@ -928,13 +1007,19 @@ void main() {
         );
         expect(
           await live.select(live.transfers).get(),
-          hasLength(version >= 8 ? 2 : 0),
+          hasLength(
+            version == 10
+                ? 3
+                : version >= 8
+                ? 2
+                : 0,
+          ),
         );
         expect(
           await live.select(live.balancePoints).get(),
           hasLength(version >= 8 ? 1 : 0),
         );
-        expect(await live.holdingFigures(), hasLength(version == 9 ? 2 : 0));
+        expect(await live.holdingFigures(), hasLength(version >= 9 ? 2 : 0));
         expect(
           await live.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,

@@ -11,6 +11,7 @@ import '../domain/dashboards.dart';
 import '../domain/models.dart';
 import '../domain/widget_summary.dart';
 import '../features/ingest/inbox_reader.dart';
+import '../features/ingest/ingest.dart';
 import '../widget/widget_bridge.dart';
 import 'database.dart';
 import 'ledger.dart';
@@ -80,6 +81,11 @@ final importedCountProvider = StreamProvider<int>(
 
 final failedMessagesProvider = StreamProvider<List<IngestLogRow>>(
   (ref) => ref.watch(databaseProvider).watchFailedMessages(),
+);
+
+/// Payments that may be in Paisa twice, for the user to say (SPEC 5.24).
+final questionsProvider = StreamProvider<List<Question>>(
+  (ref) => watchQuestions(ref.watch(databaseProvider)),
 );
 
 /// Archived ones included, as their rows can still be looked at.

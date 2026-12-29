@@ -28,6 +28,17 @@ Future<void> rewindBudgets(AppDatabase db) async {
   ]) {
     await db.customStatement(sql);
   }
+  await rewindLog(db);
+}
+
+/// The ingest log as it was before it knew what each message said (schema 10).
+Future<void> rewindLog(AppDatabase db) async {
+  for (final column in [
+    'received_at', 'source', 'type', 'amount_paise', 'paid_on', //
+    'account_last4', 'bank', 'same_as', 'ask_about',
+  ]) {
+    await db.customStatement('ALTER TABLE ingest_log DROP COLUMN $column');
+  }
 }
 
 void main() {

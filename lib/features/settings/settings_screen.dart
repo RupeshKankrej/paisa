@@ -11,6 +11,7 @@ import '../../data/price_updates.dart';
 import '../../data/providers.dart';
 import '../../domain/models.dart';
 import '../budgets/manage_categories_screen.dart';
+import '../ingest/messages_screen.dart';
 import '../investments/prices_screen.dart';
 import 'data_section.dart';
 import '../../app/glass.dart';
@@ -218,7 +219,7 @@ class SettingsScreen extends ConsumerWidget {
                 value: '${failed.length}',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => const _UnparsedScreen(),
+                    builder: (_) => const MessagesScreen(),
                   ),
                 ),
               ),
@@ -454,26 +455,6 @@ class _AddSenderDialogState extends State<_AddSenderDialog> {
         ),
         FilledButton(onPressed: _save, child: const Text('Add')),
       ],
-    );
-  }
-}
-
-class _UnparsedScreen extends ConsumerWidget {
-  const _UnparsedScreen();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final failed = ref.watch(failedMessagesProvider).value ?? const [];
-    return Scaffold(
-      appBar: AppBar(title: const Text('Unparsed messages')),
-      body: failed.isEmpty
-          ? const Center(child: Text('No unparsed messages'))
-          : ListView(
-              children: [
-                for (final message in failed)
-                  ListTile(title: SelectableText(message.rawText ?? '')),
-              ],
-            ),
     );
   }
 }
