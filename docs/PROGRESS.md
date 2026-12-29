@@ -36,6 +36,7 @@ Rupesh tried the first build and asked for accounts to be fully separate, not on
 5. Quick add by Back Tap lands in the default account, which the widget shows.
 
 ### Open issues
+- The separate-accounts build (`ea8a3ce`, schema 7) was installed on the iPhone 15 on 2026-12-29, in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied, so the figures are for Rupesh to check. The profiles still expire on 2027-01-05.
 - The first build (schema 6) was installed on the iPhone 15 on 2026-12-29, in place with `devicectl`, with Phase 14; Rupesh made a backup first. It launched and stayed open; the data was not read or copied, so the totals are for Rupesh to check. The profiles expire on 2027-01-05.
 - Which bank the second account is with. Until sample messages exist, only HDFC messages are read, and other accounts are filled by hand.
 - On an iPhone SE the Accounts tab cuts a name like "Savings account" by a few letters.
