@@ -33,7 +33,7 @@
 - A default limit saved for every month is checked against the selected period's salary only; a month with a lower override can still end up past its salary, and Summary's note then flags it.
 - Try `liquid_glass_native` for the tab bar and sheets (SPEC 5.15); not evaluated in Phase 11, since the hand-built surface met the frame budget.
 - Refraction on chips: they scroll without repainting, so they only blur. Needs the lens to follow the scroll position.
-- Collapse snackbars and keep swipe-back under iOS Reduce Motion.
+- Collapse snackbars under iOS Reduce Motion.
 - Update SPEC 5.15: edge refraction shader, flat nav on `surfaceRaised`, and that the iPhone 15 is 60 Hz.
 - Per-row list items for the day sheet and other long lists if they ever get long; only Activity has them.
 - Excel export from an overflow menu on Activity (SPEC 5.10): reference 01 has no such menu, so export is in Settings only.

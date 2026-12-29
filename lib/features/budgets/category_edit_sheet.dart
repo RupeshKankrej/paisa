@@ -30,9 +30,10 @@ Future<bool> confirmDeleteCategory(
   if (!context.mounted) return false;
   final confirmed = await showAppSheet<bool>(
     context,
-    isScrollControlled: false,
+    useSafeArea: true,
+    // Scrolls at large text sizes, so Cancel is never off the screen.
     builder: (sheet) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -54,7 +55,7 @@ Future<bool> confirmDeleteCategory(
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.delete,
-                foregroundColor: context.palette.textPrimary,
+                foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(52),
               ),
               onPressed: () => Navigator.of(sheet).pop(true),
@@ -331,7 +332,7 @@ class _CategoryEditSheetState extends ConsumerState<_CategoryEditSheet> {
                   physics: const NeverScrollableScrollPhysics(),
                   crossAxisCount: 7,
                   mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
+                  crossAxisSpacing: 5, // 44-point swatches on a small iPhone
                   children: [
                     for (final (i, color) in categoryPalette.indexed)
                       Semantics(

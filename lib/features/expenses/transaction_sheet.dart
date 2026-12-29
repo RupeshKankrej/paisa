@@ -16,6 +16,7 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
 import '../../app/glass.dart';
+import '../../app/shell_widgets.dart';
 
 typedef SavedTransaction = ({
   DateTime occurredAt,
@@ -313,7 +314,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
           Text(
             error,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.debit),
+            style: TextStyle(color: context.palette.debit),
           ),
         if (_showRawText && rawText != null)
           SelectableText(
@@ -369,9 +370,10 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         );
       },
     );
-    final keypad = ExcludeSemantics(
+    Widget keypad({bool compact = false}) => ExcludeSemantics(
       excluding: _editing != null,
       child: AmountKeypad(
+        compact: compact,
         onKey: (key) => _setAmount(Money.keypadPress(_amount, key)),
         onSubmit: _save,
       ),
@@ -382,12 +384,6 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       0.0,
       MediaQuery.viewInsetsOf(context).bottom -
           math.max(MediaQuery.viewPaddingOf(context).bottom, 16),
-    );
-    final block = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [chips, _categoryStrip()],
     );
     return FractionallySizedBox(
       heightFactor: 0.97, // leaves a sliver of scrim to tap away on
@@ -419,10 +415,11 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, box) {
-                    // shortcut: an iPhone SE or landscape cannot fit the fixed
-                    // layout, so it keeps the older scrolling one; revisit if
-                    // small screens matter.
-                    if (box.maxHeight < _minStackHeight) {
+                    // An iPhone SE, landscape or large text cannot fit the fixed
+                    // layout, so the amount and chips scroll; the category
+                    // strip stays in view, as a category is required.
+                    final small = box.maxHeight < _minStackHeight;
+                    if (small || largeText(context)) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: 8,
@@ -432,18 +429,22 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 spacing: 8,
-                                children: [hero, block],
+                                children: [hero, chips],
                               ),
                             ),
                           ),
+                          _categoryStrip(),
                           Padding(
                             padding: EdgeInsets.only(
                               bottom: math.max(
                                 0,
-                                keyboard - AmountKeypad.height,
+                                keyboard -
+                                    (small
+                                        ? AmountKeypad.compactHeight
+                                        : AmountKeypad.height),
                               ),
                             ),
-                            child: keypad,
+                            child: keypad(compact: small),
                           ),
                         ],
                       );
@@ -460,12 +461,22 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                           right: 0,
                           child: hero,
                         ),
-                        Positioned(left: 0, right: 0, bottom: 0, child: keypad),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: keypad(),
+                        ),
                         Positioned(
                           left: 0,
                           right: 0,
                           bottom: AmountKeypad.height + 8,
-                          child: block,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 8,
+                            children: [chips, _categoryStrip()],
+                          ),
                         ),
                       ],
                     );
@@ -483,7 +494,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   /// keyboard up on an iPhone 15.
   static const _heroTop = 40.0;
 
-  /// Below this the fixed layout would overlap; see the shortcut above.
+  /// Below this the fixed layout would overlap.
   static const _minStackHeight = 560.0;
 
   /// Chips in a row; while [field] opens, its recent values fade in over them.

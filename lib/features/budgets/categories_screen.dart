@@ -19,7 +19,7 @@ import '../../core/theme/motion.dart';
 const _levelColors = {
   BudgetLevel.under: Colors.green,
   BudgetLevel.near: Colors.amber,
-  BudgetLevel.over: Colors.red,
+  BudgetLevel.over: AppColors.delete,
 };
 
 /// The Summary tab: a donut of the month's spend or income, and its categories.
@@ -125,7 +125,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                         '${Money.format(salary)}',
               textAlign: TextAlign.center,
               style: over
-                  ? captionStyle?.copyWith(color: Colors.red)
+                  ? captionStyle?.copyWith(color: context.palette.debit)
                   : captionStyle,
             ),
           ),
@@ -290,7 +290,7 @@ class _Donut extends StatelessWidget {
                 height: _size + 8,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.red, width: 2),
+                  border: Border.all(color: AppColors.delete, width: 2),
                 ),
               ),
             ),
@@ -351,45 +351,53 @@ class _CategoryTile extends StatelessWidget {
     final limit = this.limit;
     return ListTile(
       leading: avatar,
-      title: Row(
-        spacing: 8,
-        children: [
-          Flexible(
-            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-          Pill('$count'),
-        ],
-      ),
-      subtitle: limit == null
-          ? null
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 4,
+      title: NameAndAmounts(
+        name: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [
+            Row(
+              spacing: 8,
               children: [
-                const SizedBox(height: 2),
-                LinearProgressIndicator(
-                  value: spentFraction(amount, limit),
-                  color: _levelColors[budgetLevel(amount, limit)],
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                Text('of ${Money.format(limit)}'),
+                Pill('$count'),
               ],
             ),
-      // Stacked, as paise-precise amounts leave a name too little room in one line.
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        spacing: 4,
-        children: [
-          Text(
-            Money.format(amount),
-            style: TextStyle(
-              color: context.palette.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
+            if (limit != null) ...[
+              LinearProgressIndicator(
+                value: spentFraction(amount, limit),
+                color: _levelColors[budgetLevel(amount, limit)],
+              ),
+              Text(
+                'of ${Money.format(limit)}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+        // Stacked, as paise-precise amounts leave a name too little room in one line.
+        amounts: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          spacing: 4,
+          children: [
+            Text(
+              Money.format(amount),
+              style: TextStyle(
+                color: context.palette.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-          Pill(percentLabel(amount, total)),
-        ],
+            Pill(percentLabel(amount, total)),
+          ],
+        ),
       ),
       onTap: onTap,
     );

@@ -166,7 +166,7 @@ class _LimitSheetState extends State<_LimitSheet> {
                           key: const Key('budget-left'),
                           textAlign: TextAlign.center,
                           style: left != null && left < 0
-                              ? caption?.copyWith(color: AppColors.debit)
+                              ? caption?.copyWith(color: context.palette.debit)
                               : caption,
                         ),
                       ],

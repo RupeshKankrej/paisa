@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paisa/core/month_key.dart';
+import 'package:paisa/core/theme/tokens.dart';
 import 'package:paisa/data/database.dart';
 import 'package:paisa/data/providers.dart';
 import 'package:paisa/domain/models.dart';
@@ -425,7 +426,7 @@ void main() {
       700000, // unallocated
       10000, // uncategorised
     ]);
-    expect(sections[2].borderSide.color, Colors.red);
+    expect(sections[2].borderSide.color, AppColors.delete);
     expect(sections[0].borderSide.width, 0);
     expect(sections[1].color.a, lessThan(sections[0].color.a));
 

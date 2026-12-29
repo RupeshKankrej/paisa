@@ -322,14 +322,17 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = this.value;
+    // Beside it, a value squeezes a large title into a column of letters.
+    final below = value != null && largeText(context);
     return ListTile(
       leading: _IconTile(icon),
       title: Text(title),
+      subtitle: below ? Text(value) : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 4,
         children: [
-          if (value != null)
+          if (value != null && !below)
             Text(value, style: Theme.of(context).textTheme.bodySmall),
           if (onTap != null)
             Icon(Icons.chevron_right, color: context.palette.textSecondary),

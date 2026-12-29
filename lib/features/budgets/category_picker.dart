@@ -9,6 +9,7 @@ import '../../domain/models.dart';
 import 'category_edit_sheet.dart';
 import 'manage_categories_screen.dart';
 import '../../app/glass.dart';
+import '../../app/shell_widgets.dart';
 import '../../core/theme/motion.dart';
 
 /// Icon tile: an emoji on surface with a border in the category's colour, or a
@@ -100,10 +101,12 @@ class CategoryTypeSegment extends StatelessWidget {
                 child: InkWell(
                   onTap: () => onChanged(type),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
+                      maxLines: 1,
+                      textScaler: chartTextScaler(context),
                       style: TextStyle(
                         color: type == value
                             ? context.palette.textPrimary
@@ -221,7 +224,8 @@ class _CategoryGridSheetState extends ConsumerState<_CategoryGridSheet> {
             Flexible(
               child: GridView.count(
                 shrinkWrap: true,
-                crossAxisCount: 4,
+                // Fewer, bigger tiles, or large names are cut off.
+                crossAxisCount: largeText(context) ? 3 : 4,
                 mainAxisSpacing: 8,
                 crossAxisSpacing: 8,
                 childAspectRatio: 0.85,

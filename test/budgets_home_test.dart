@@ -194,6 +194,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Budget'));
     await settle(tester);
+    await tester.ensureVisible(find.text('1 uncategorised'));
+    await settle(tester);
     await tester.tap(find.text('1 uncategorised'));
     await settle(tester);
 
@@ -220,7 +222,7 @@ void main() {
 
     expect(find.text('₹8,400.00 left of ₹10,000.00'), findsOneWidget);
     expect(find.text('₹1,600.00'), findsOneWidget, reason: 'donut centre');
-    expect(barOf(tester, 'Food').color, Colors.red);
+    expect(barOf(tester, 'Food').color, AppColors.delete);
     expect(barOf(tester, 'Food').value, 1);
     expect(inTile('Food', '₹1,200.50'), findsOneWidget);
     expect(inTile('Food', 'of ₹1,000.00'), findsOneWidget);

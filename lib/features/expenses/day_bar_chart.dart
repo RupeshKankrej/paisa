@@ -8,6 +8,7 @@ import '../../data/database.dart';
 import '../../domain/dashboards.dart';
 import '../../domain/models.dart';
 import '../../core/theme/motion.dart';
+import '../../app/shell_widgets.dart';
 
 /// The Activity header's faint bars, one per day of the period (SPEC 5.12).
 class DayBarChart extends StatelessWidget {
@@ -53,9 +54,13 @@ class DayBarChart extends StatelessWidget {
                     interval: maxY,
                     getTitlesWidget: (value, meta) => Align(
                       alignment: Alignment.centerRight,
-                      child: Text(
-                        value == 0 || peak == 0 ? '0' : Money.compact(peak),
-                        style: caption,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value == 0 || peak == 0 ? '0' : Money.compact(peak),
+                          textScaler: chartTextScaler(context),
+                          style: caption,
+                        ),
                       ),
                     ),
                   ),
@@ -69,6 +74,7 @@ class DayBarChart extends StatelessWidget {
                       value.toInt() % 7 == 0
                           ? '${days[value.toInt()].start.day}'
                           : '',
+                      textScaler: chartTextScaler(context),
                       style: caption,
                     ),
                   ),

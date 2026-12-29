@@ -115,7 +115,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     return ScaffoldMessenger(
       key: _messenger,
       child: Scaffold(
-        appBar: floatingTabAppBar(),
+        appBar: floatingTabAppBar(top: context.palette.heroTop),
         extendBodyBehindAppBar: true,
         floatingActionButton: const AddFab(),
         body: ListView(
@@ -342,7 +342,7 @@ class SwipeToDelete extends StatelessWidget {
         ? null
         : const Duration(milliseconds: 300),
     background: Container(
-      color: Colors.red,
+      color: AppColors.delete,
       alignment: Alignment.centerRight,
       padding: const EdgeInsets.only(right: 24),
       child: const Icon(Icons.delete, color: Colors.white),
@@ -416,35 +416,52 @@ class TransactionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final uncategorised = row.categoryId == null;
     final credit = row.type == TransactionType.credit;
+    final palette = context.palette;
+    // Dimmed, but still readable: half opacity left the hint at 2:1.
     final text = TextStyle(
       fontSize: 17,
       fontWeight: FontWeight.w400,
-      color: context.palette.textPrimary,
+      color: uncategorised ? palette.textSecondary : palette.textPrimary,
     );
-    final tile = ListTile(
+    return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       horizontalTitleGap: 13,
       minTileHeight: 57,
-      leading: CategoryAvatar(category, plain: true),
-      title: Text(
-        rowTitle(
-          name: row.counterparty,
-          note: row.note,
-          categoryName: category?.name,
-          type: row.type,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: text,
+      leading: Opacity(
+        opacity: uncategorised ? 0.5 : 1,
+        child: CategoryAvatar(category, plain: true),
       ),
-      subtitle: uncategorised ? const Text('Tap to categorise') : null,
-      trailing: Text(
-        '${credit ? '+' : ''}${Money.short(row.amountPaise)}',
-        style: credit ? text.copyWith(color: AppColors.income) : text,
+      title: NameAndAmounts(
+        name: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              rowTitle(
+                name: row.counterparty,
+                note: row.note,
+                categoryName: category?.name,
+                type: row.type,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text,
+            ),
+            if (uncategorised)
+              Text(
+                'Tap to categorise',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+          ],
+        ),
+        amounts: Text(
+          '${credit ? '+' : ''}${Money.short(row.amountPaise)}',
+          style: credit ? text.copyWith(color: palette.income) : text,
+        ),
       ),
       onTap: onTap,
       onLongPress: onLongPress,
     );
-    return uncategorised ? Opacity(opacity: 0.5, child: tile) : tile;
   }
 }

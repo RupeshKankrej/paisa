@@ -1,5 +1,36 @@
 # Progress
 
+## Phase 14: Polish (2026-12-29)
+
+Status: built on branch `phase-14-polish` (from `phase-13e-fab-keyboard`, whose code is the same as `main`), not merged. A review of every screen with sample data; Rupesh agreed the ten fixes. No layout, feature or copy was redesigned.
+
+### What was built
+1. **+ button:** lists have the pill nav's height in their bottom padding again, so the last row scrolls clear. Phase 13e lost it: `MediaQuery.removeViewInsets` in the tab shell used the context above the `Scaffold`, which dropped the padding `extendBody` adds. The button also slides away while a list scrolls down (`fabTuckedProvider`) and returns on scrolling up, at the top, on a tab change, or when the list no longer scrolls.
+2. **Large text:** above 1.2x, amounts go under the name (`NameAndAmounts`), the category grid has three columns, a Settings value goes under its title and the add sheet scrolls. Chart labels, calendar cells and keypad digits stop at 1.2x and tab labels are fixed, as in iOS. The delete sheet scrolls.
+3. **Budget ring:** 12 pt of top padding, as a scrolling list clipped the stroke that is drawn outside the box.
+4. **Light theme:** darker green and red for text (`palette.income`, `palette.debit`). Red shapes all use `AppColors.delete`.
+5. **Top fade:** Activity and Summary fade out under the clock once scrolled. The clock is now dark in the light theme; it was white, as a transparent app bar counts as black.
+6. **Small iPhone:** the add sheet uses 48 pt keys and keeps the category strip in view above them.
+7. **Uncategorised rows:** readable text, dimmed icon.
+8. **Dialogs, date pickers and the Undo bar** use the card colours and radii.
+9. **Accessibility:** VoiceOver names Backspace and the decimal point and calls the keys buttons; the month caption, salary, Expense/Income control and colour swatches are at least 44 pt; swipe-back works under Reduce Motion.
+10. **Allocate:** amounts at 15 pt, as on Budget.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test`: 269 passed, 12 of them new (`test/polish_test.dart`).
+- All screens, sheets and dialogs re-rendered with sample data: empty, normal and extreme months, light and dark, SE and Pro Max sizes, 1.35x and 2x text. No overflow left.
+- iPhone 18 Pro simulator with sample data and live Liquid Glass: Activity, Summary, Budget and the add sheet. Not run on the iPhone.
+
+### What to verify on the device
+1. Scroll Activity down: the + button slides away smoothly at 60 Hz, and comes back on scrolling up.
+2. Light mode: the clock is dark and readable on every tab.
+3. Reduce Motion on: swipe back from Settings.
+4. The keyboard over Name and Note at a larger text size.
+
+### Open issues
+- The installed build expires on 2027-01-02. Installing this branch needs Rupesh's go-ahead, in place with `devicectl` as before.
+- The open Name/Note field is 36 pt high, and filter chips look the same height as before.
+
 ## Phase 13e: + button and the keyboard (2026-11-06)
 
 Status: built on branch `phase-13e-fab-keyboard` (from `phase-13d-field-fixes`), not merged.

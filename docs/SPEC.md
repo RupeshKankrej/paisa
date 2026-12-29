@@ -162,7 +162,7 @@ Date formats to support: `DD/MM/YY`, `DD-MMM-YY`, `DD-MM-YY`. Two-digit years ma
 
 - Month selector in the app bar (dropdown; default current month; same component as Home).
 - List grouped by day, newest first. Each row, as in reference 01 (Rupesh, Phase 11): emoji on a soft rounded square (or a grey placeholder), title (5.18: the name, else the note), amount (debits plain, credits green with a plus, paise only when there are some). No time.
-- **Uncategorised rows are rendered at 50% opacity** with a "Tap to categorise" hint. They still count in all totals.
+- **Uncategorised rows are dimmed** with a "Tap to categorise" hint: the icon at 50% opacity, the text in `textSecondary` so it stays readable, income still green (Phase 14). They still count in all totals.
 - Tap or long-press any row, categorised or not → edit sheet (5.4), where its category is chosen from the strip or the category grid sheet (5.14).
 - **Swipe left** → red delete background → on release, delete with a 5-second undo snackbar. Deleting an SMS-sourced expense keeps its `ingest_log` fingerprint so it is not re-imported.
 - FAB at bottom-right with a plus icon → manual add sheet (5.3).
@@ -259,11 +259,13 @@ The target look is defined by twenty-six reference screenshots stored in `docs/d
 | `textPrimary` / `textSecondary` | `#FFFFFF` / `#8A949C` | Numbers and labels / captions, axis ticks |
 | `accent` | `#F2F2F2` | FAB and primary button (light button on dark) |
 | `income` / `expense` | `#4CC38A` / `#5AA9F5` | Analytics bars, pills |
+| `income` / `debit` text | dark `#4CC38A` / `#E8737A`; light `#1E7A4F` / `#BF3B45` | Income and over-budget text, at least 4.5:1 in both themes (Phase 14) |
+| `delete` | `#C64B46` | Red shapes: swipe-delete, destructive buttons, over-budget rings, bars and outlines |
 | Category colours | blue `#5AA9F5`, coral `#E8737A`, violet `#7B6CF6`, orange `#F2A65A`, amber `#F0C36A`, purple `#B36CF6`, pink `#F07AC8`, green `#4CC38A` | Category icon border, donut slices, calendar cells; seeded per category |
 | Radii | cards 20, chips and keys 16, FAB and icon tiles 999 |  |
 | Type | display 56/700 for hero amounts, 34/700 for donut centre, 17/500 body, 13/400 captions; system font (SF Pro on iOS, Roboto on Android) |  |
 
-**Shared components (Phase 7).** Floating pill bottom nav with five items (Activity, Summary, Budget, Analytics, Accounts; `Accounts` can stay a placeholder until multi-account exists); round light FAB bottom-right on every tab; horizontally scrolling filter chips (search icon chip first, then Expenses/Income, Monthly, All accounts, sort); day-grouped card list with the day total right-aligned in the group header; category icon tile = emoji on `surface` with a 2 px border in the category colour; month dropdown as a small caption with a chevron above a large number; round translucent settings button top-left.
+**Shared components (Phase 7).** Floating pill bottom nav with five items (Activity, Summary, Budget, Analytics, Accounts; `Accounts` can stay a placeholder until multi-account exists); round light FAB bottom-right on every tab, which slides away while a list scrolls down and returns on scrolling up, at the top and on a tab change (Phase 14); horizontally scrolling filter chips (search icon chip first, then Expenses/Income, Monthly, All accounts, sort); day-grouped card list with the day total right-aligned in the group header; category icon tile = emoji on `surface` with a 2 px border in the category colour; month dropdown as a small caption with a chevron above a large number; round translucent settings button top-left.
 
 **Per screen.**
 

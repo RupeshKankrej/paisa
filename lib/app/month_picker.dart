@@ -38,10 +38,12 @@ class MonthPicker extends ConsumerWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadii.chip),
       onTap: () => showMonthSheet(context),
-      child: Padding(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Row(
               mainAxisSize: MainAxisSize.min,

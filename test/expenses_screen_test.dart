@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paisa/app/month_picker.dart';
 import 'package:paisa/core/month_key.dart';
 import 'package:paisa/core/theme/app_theme.dart';
+import 'package:paisa/core/theme/tokens.dart';
 import 'package:paisa/data/database.dart';
 import 'package:paisa/data/providers.dart';
 import 'package:paisa/domain/models.dart';
@@ -129,14 +130,10 @@ void main() {
       lessThan(tester.getTopLeft(find.text('Older')).dy),
     );
     expect(find.textContaining('Tap to categorise'), findsOneWidget);
-    expect(
-      find.ancestor(of: find.text('Newer'), matching: find.byType(Opacity)),
-      findsOneWidget,
-    );
-    expect(
-      find.ancestor(of: find.text('Older'), matching: find.byType(Opacity)),
-      findsNothing,
-    );
+    Color? colour(String title) =>
+        tester.widget<Text>(find.text(title)).style?.color;
+    expect(colour('Newer'), AppPalette.dark.textSecondary);
+    expect(colour('Older'), AppPalette.dark.textPrimary);
 
     await tester.tap(find.byType(MonthPicker));
     await tester.pumpAndSettle();

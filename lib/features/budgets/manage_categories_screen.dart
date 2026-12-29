@@ -147,9 +147,9 @@ class _ManageCategoriesScreenState
                             color: AppColors.delete,
                             alignment: Alignment.centerRight,
                             padding: const EdgeInsets.only(right: 24),
-                            child: Icon(
+                            child: const Icon(
                               Icons.delete_outline,
-                              color: context.palette.textPrimary,
+                              color: Colors.white,
                             ),
                           ),
                           confirmDismiss: (_) => confirmDismissCategory(c),

@@ -80,7 +80,8 @@ class BudgetScreen extends ConsumerWidget {
     final uncategorised = rows.where((r) => r.categoryId == null).length;
     final byId = {for (final c in categories) c.id: c};
     return ListView(
-      padding: listClearance(context),
+      // The ring's stroke reaches 12 past its box, which a scrolling list clips.
+      padding: listClearance(context).copyWith(top: 12),
       children: [
         MonthSwipe(child: _SalaryRing(spent: sumPaise(spend.values))),
         const SizedBox(height: 24),
@@ -235,33 +236,36 @@ class _SalaryRing extends ConsumerWidget {
                             remaining,
                             style: Theme.of(context).textTheme.displaySmall
                                 ?.copyWith(
-                                  color: over ? AppColors.debit : null,
+                                  color: over ? context.palette.debit : null,
                                 ),
                           ),
                   ),
                   InkWell(
                     borderRadius: BorderRadius.circular(AppRadii.chip),
                     onTap: () => _editSalary(context, ref, month, amounts),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 4,
-                        children: [
-                          Flexible(
-                            child: Text(
+                    child: Container(
+                      // An easy target, though the text is small.
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: [
+                            Text(
                               salary == null
                                   ? 'Set salary'
                                   : 'of ${Money.format(salary)}',
                               style: caption,
                             ),
-                          ),
-                          Icon(
-                            Icons.edit_outlined,
-                            size: 12,
-                            color: context.palette.textSecondary,
-                          ),
-                        ],
+                            Icon(
+                              Icons.edit_outlined,
+                              size: 12,
+                              color: context.palette.textSecondary,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -269,7 +273,7 @@ class _SalaryRing extends ConsumerWidget {
                     Text(
                       'Over salary by ${Money.format(-remaining)}',
                       textAlign: TextAlign.center,
-                      style: caption?.copyWith(color: AppColors.debit),
+                      style: caption?.copyWith(color: context.palette.debit),
                     ),
                 ],
               ),
@@ -318,25 +322,29 @@ class _LimitTile extends ConsumerWidget {
           ],
         ),
       ),
-      title: Text(category.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        spacing: 2,
-        children: [
-          Text(
-            '${Money.format(left)} left',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-              color: left < 0 ? AppColors.debit : context.palette.textPrimary,
+      title: NameAndAmounts(
+        name: Text(category.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        amounts: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          spacing: 2,
+          children: [
+            Text(
+              '${Money.format(left)} left',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: left < 0
+                    ? context.palette.debit
+                    : context.palette.textPrimary,
+              ),
             ),
-          ),
-          Text(
-            'of ${Money.format(limit)}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
+            Text(
+              'of ${Money.format(limit)}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
       ),
       onTap: () => editCategoryLimit(context, ref, category),
     );
@@ -472,19 +480,27 @@ class _AllocateSheetState extends ConsumerState<_AllocateSheet> {
                     for (final c in categories)
                       ListTile(
                         leading: CategoryAvatar(c),
-                        title: Text(
-                          c.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          spacing: 2,
-                          children: [
-                            Text(Money.format(limits[c.id] ?? 0)),
-                            Pill(wholePercentLabel(limits[c.id] ?? 0, total)),
-                          ],
+                        title: NameAndAmounts(
+                          name: Text(
+                            c.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          amounts: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            spacing: 2,
+                            children: [
+                              Text(
+                                Money.format(limits[c.id] ?? 0),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              Pill(wholePercentLabel(limits[c.id] ?? 0, total)),
+                            ],
+                          ),
                         ),
                         onTap: () => _edit(
                           c,

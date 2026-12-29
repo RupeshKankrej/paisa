@@ -143,10 +143,13 @@ class _AxisText extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    textAlign: TextAlign.center,
-    style: Theme.of(context).textTheme.labelSmall?.copyWith(fontSize: 10),
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(
+      text,
+      textScaler: chartTextScaler(context),
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(fontSize: 10),
+    ),
   );
 }
 
@@ -697,6 +700,7 @@ class _DayCell extends StatelessWidget {
             children: [
               Text(
                 '${day.start.day}',
+                textScaler: chartTextScaler(context),
                 style: TextStyle(
                   fontSize: 11,
                   color: day.paise == 0
@@ -709,6 +713,7 @@ class _DayCell extends StatelessWidget {
                 child: Text(
                   // shortcut: no rupee sign, it does not fit a seventh of the card.
                   Money.compact(day.paise).replaceFirst('₹', ''),
+                  textScaler: chartTextScaler(context),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -960,7 +965,7 @@ class _BudgetPieCard extends ConsumerWidget {
               if (over)
                 Text(
                   'Over salary by ${Money.format(pie.overSalaryBy)}',
-                  style: const TextStyle(color: Colors.red),
+                  style: TextStyle(color: context.palette.debit),
                 ),
               if (pie.isEmpty)
                 const _EmptyChart(
@@ -1048,7 +1053,7 @@ class _BudgetPieCard extends ConsumerWidget {
           slice.dark,
           color,
           border: slice.over
-              ? const BorderSide(color: Colors.red, width: 2)
+              ? const BorderSide(color: AppColors.delete, width: 2)
               : BorderSide.none,
         ),
       if (slice.light > 0) section(slice.light, color.withValues(alpha: 0.3)),
@@ -1101,7 +1106,9 @@ class _LegendRow extends StatelessWidget {
               Text(name),
               Text(
                 detail,
-                style: over ? small?.copyWith(color: Colors.red) : small,
+                style: over
+                    ? small?.copyWith(color: context.palette.debit)
+                    : small,
               ),
             ],
           ),

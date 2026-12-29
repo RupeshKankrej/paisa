@@ -124,6 +124,9 @@ final expenseFilterProvider = StateProvider<ExpenseFilter>(
   (ref) => ExpenseFilter.all,
 );
 
+/// Whether the + button is out of the way of a list being scrolled down.
+final fabTuckedProvider = StateProvider<bool>((ref) => false);
+
 /// A second add link or FAB tap must not stack a sheet on one left open.
 final transactionSheetOpenProvider = StateProvider<bool>((ref) => false);
 
