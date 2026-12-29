@@ -39,6 +39,7 @@ Status: built on branch `phase-18-prices` (from Phase 17), not merged or pushed.
 8. VoiceOver on the switch, Refresh and the search results.
 
 ### Open issues
+- Installed on the iPhone 15 on 2026-12-29 (`4155087`, schema 10), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied, so the figures and the first download on iOS are for Rupesh to check. The profiles expire on 2027-01-05 at 23:09 IST.
 - Not run on the iPhone or in the simulator, so the download has not been tried from iOS itself.
 - AMFI may change the file. Paisa then says it cannot read it and prices stay as they were.
 - Two funds in the list can have the same name and differ only in code and price; compare the price before picking.
