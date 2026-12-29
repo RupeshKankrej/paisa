@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../../data/database.dart';
 import '../../domain/models.dart';
 import '../../domain/parser/parser.dart';
+import '../../domain/same_payment.dart';
 
 const _lastReceivedAtKey = 'last_received_at';
 const _formatsKey = 'formats_read';
@@ -34,9 +35,11 @@ Future<void> ingestInbox(AppDatabase db, String jsonl) async {
       return (
         text: text,
         receivedAt: parsed,
-        source: json['source'] == 'share'
-            ? TransactionSource.share
-            : TransactionSource.sms,
+        source: switch (json['source']) {
+          'share' => TransactionSource.share,
+          'email' => TransactionSource.email,
+          _ => TransactionSource.sms,
+        },
       );
     }
   }
@@ -110,13 +113,15 @@ Future<void> _read(
   bool separate = false,
   Object? join,
 }) async {
-  Future<void> log(IngestLogCompanion changes) => (db.update(
-    db.ingestLog,
-  )..where((l) => l.id.equals(message.id))).write(changes);
+  Future<void> log(IngestLogCompanion changes) => _write(db, message, changes);
 
   final read = await _parse(db, message);
   if (read == null) {
-    if (!waited && await _matchBank(db, message.rawText!) == null) {
+    // The email automation is set to the bank's own address, so an email that
+    // does not name a tracked sender is still worth keeping.
+    if (!waited &&
+        message.source != TransactionSource.email &&
+        await _matchBank(db, message.rawText!) == null) {
       await log(
         const IngestLogCompanion(
           status: Value(IngestStatus.ignored),
@@ -129,7 +134,8 @@ Future<void> _read(
   final (:parsed, :row) = read;
   final facts = parsed.facts(row.bank!).copyWith(source: Value(row.source));
 
-  if (await _knownPayment(db, message, parsed, row.bank!) case final known?) {
+  final (:known, :ask) = await _match(db, message, row, parsed.date);
+  if (known != null) {
     return log(
       facts.copyWith(
         status: const Value(IngestStatus.ignored),
@@ -143,6 +149,12 @@ Future<void> _read(
 
   if (waited && !separate && join == null && await db.typedMatch(row) != null) {
     return;
+  }
+
+  final twin = ask == null ? null : await _entryOf(db, ask);
+  if (ask != null && twin == null && !separate && join == null) {
+    // It may be one the user deleted, so it is not added before they say.
+    return log(IngestLogCompanion(askAbout: Value(ask.id)));
   }
 
   if (join is TransactionRow) {
@@ -187,6 +199,7 @@ Future<void> _read(
     facts.copyWith(
       status: const Value(IngestStatus.parsed),
       rawText: const Value(null),
+      askAbout: Value(twin == null ? null : ask?.id),
     ),
   );
 }
@@ -223,7 +236,9 @@ Future<({ParsedMessage parsed, TransactionRow row})?> _parse(
       accountId: await db.accountForMessage(parsed.accountLast4, bank),
       bank: bank,
       refNo: parsed.refNo,
-      source: message.source ?? TransactionSource.sms,
+      source: parsed.isEmail
+          ? TransactionSource.email
+          : message.source ?? TransactionSource.sms,
       rawText: raw,
       createdAt: at,
       updatedAt: at,
@@ -231,35 +246,110 @@ Future<({ParsedMessage parsed, TransactionRow row})?> _parse(
   );
 }
 
-/// The message that already brought this payment: the same ref, amount and date,
-/// on the same account and in the same direction (SPEC 5.1). A transfer between
-/// two own accounts brings two messages with one ref, and both count.
-Future<IngestLogRow?> _knownPayment(
+Payment? _paymentOf(IngestLogRow l) => l.amountPaise == null
+    ? null
+    : (
+        type: l.type!,
+        paise: l.amountPaise!,
+        on: l.paidOn!,
+        last4: l.accountLast4!,
+        bank: l.bank!,
+        ref: l.refNo,
+        isEmail: l.source == TransactionSource.email,
+      );
+
+/// The logged message that already brought the payment in [row], or the one to
+/// ask the user about. What the messages said is compared, not their entries,
+/// which may have been edited or deleted. A transfer between two own accounts
+/// brings two messages with one ref, and both count (SPEC 5.1).
+Future<({IngestLogRow? known, IngestLogRow? ask})> _match(
   AppDatabase db,
   IngestLogRow message,
-  ParsedMessage parsed,
-  Bank bank,
+  TransactionRow row,
+  DateTime on,
 ) async {
-  final ref = parsed.refNo;
-  if (ref == null) return null;
-  final sameRef = await (db.select(
-    db.ingestLog,
-  )..where((l) => l.refNo.equals(ref) & l.id.equals(message.id).not())).get();
-  return sameRef
-          .where(
+  final ref = row.refNo;
+  final payment = (
+    type: row.type,
+    paise: row.amountPaise,
+    on: on,
+    last4: row.accountLast4!,
+    bank: row.bank!,
+    ref: ref,
+    isEmail: row.source == TransactionSource.email,
+  );
+  final others =
+      await (db.select(db.ingestLog)..where(
             (l) =>
-                l.amountPaise == parsed.amountPaise &&
-                l.type == parsed.type &&
-                l.accountLast4 == parsed.accountLast4 &&
-                l.bank == bank &&
-                l.paidOn == parsed.date,
-          )
-          .firstOrNull ??
-      sameRef
-          .where(
-            (l) => l.amountPaise == null && l.status == IngestStatus.parsed,
-          )
-          .firstOrNull;
+                l.id.equals(message.id).not() &
+                (l.amountPaise.equals(row.amountPaise) |
+                    (ref == null
+                        ? const Constant(false)
+                        : l.refNo.equals(ref))),
+          ))
+          .get();
+  final open = <IngestLogRow>[];
+  for (final other in others) {
+    final known = _paymentOf(other);
+    switch (known == null ? SamePayment.no : samePayment(payment, known)) {
+      case SamePayment.yes:
+        return (known: other, ask: null);
+      case SamePayment.ask when other.status == IngestStatus.parsed:
+        open.add(other);
+      default:
+    }
+  }
+  // Of an entry deleted before schema 11 only the ref is known.
+  final deleted = others
+      .where((l) => l.amountPaise == null && l.status == IngestStatus.parsed)
+      .firstOrNull;
+  if (deleted != null) return (known: deleted, ask: null);
+
+  // One that already has its message by this way is not this payment.
+  final taken = <int>{
+    for (final l in await (db.select(
+      db.ingestLog,
+    )..where((l) => l.sameAs.isNotNull() | l.askAbout.isNotNull())).get())
+      if (l.id != message.id) ...[
+        if (l.askAbout != null) l.id,
+        if ((l.source == TransactionSource.email) == payment.isEmail)
+          ?l.askAbout ?? l.sameAs,
+      ],
+  };
+  open.removeWhere((l) => taken.contains(l.id));
+  final at = message.receivedAt ?? message.ingestedAt;
+  Duration gap(IngestLogRow l) =>
+      (l.receivedAt ?? l.ingestedAt).difference(at).abs();
+  open.sort((a, b) => gap(a).compareTo(gap(b)));
+  return (known: null, ask: open.firstOrNull);
+}
+
+/// The entry [message] made and where it is now: a [TransactionRow] of its own,
+/// or the [Transfer] or [Trade] that holds it. Null once it is deleted.
+///
+/// shortcut: reads every row, only while there is something to ask; give rows
+/// the id of their message if that is ever slow.
+Future<({Object entry, TransactionRow row})?> _entryOf(
+  AppDatabase db,
+  IngestLogRow message,
+) async {
+  bool made(TransactionRow? row) =>
+      row?.rawText != null &&
+      fingerprintOf(normaliseMessage(row!.rawText!)) == message.fingerprint;
+  for (final row in await (db.select(
+    db.transactions,
+  )..where((t) => t.rawText.isNotNull())).get()) {
+    if (made(row)) return (entry: row, row: row);
+  }
+  for (final t in await db.select(db.transfers).get()) {
+    for (final row in [t.fromRow, t.toRow]) {
+      if (made(row)) return (entry: t, row: row!);
+    }
+  }
+  for (final t in await db.select(db.trades).get()) {
+    if (made(t.row)) return (entry: t, row: t.row!);
+  }
+  return null;
 }
 
 /// Reads every message in Unparsed again and returns how many left it. Safe to
@@ -268,8 +358,10 @@ Future<int> readUnparsedAgain(AppDatabase db) async {
   final before = await db.watchFailedMessages().first;
   for (final message in before.reversed) {
     await db.transaction(() async {
-      final now = await _failed(db, message.id);
-      if (now != null) await _read(db, now, waited: true);
+      final now = await _logged(db, message.id);
+      if (now?.status == IngestStatus.failed) {
+        await _read(db, now!, waited: true);
+      }
     });
   }
   return before.length - (await db.watchFailedMessages().first).length;
@@ -282,25 +374,56 @@ Future<void> readUnparsedIfNewFormats(AppDatabase db) async {
   await db.setSetting(_formatsKey, formatsVersion);
 }
 
-Future<IngestLogRow?> _failed(AppDatabase db, int id) =>
-    (db.select(db.ingestLog)..where(
-          (l) => l.id.equals(id) & l.status.equalsValue(IngestStatus.failed),
-        ))
-        .getSingleOrNull();
+/// A payment that may be in Paisa twice, for the user to say (SPEC 5.24).
+/// [row] is what [message] says, or the entry it made. [other] is the
+/// [TransactionRow], [Transfer] or [Trade] it may be, or null for an entry that
+/// was deleted. While [message] is still failed it is not added.
+typedef Question = ({IngestLogRow message, TransactionRow row, Object? other});
 
-/// A payment that may already be in Paisa, for the user to say (SPEC 5.24).
-/// [row] is what [message] says; [other] the [TransactionRow], [Transfer] or
-/// [Trade] it may be.
-typedef Question = ({IngestLogRow message, TransactionRow row, Object other});
+Future<IngestLogRow?> _logged(AppDatabase db, int id) =>
+    (db.select(db.ingestLog)..where((l) => l.id.equals(id))).getSingleOrNull();
 
 Future<Question?> _question(AppDatabase db, IngestLogRow message) async {
-  final row = (await _parse(db, message))?.row;
-  final other = row == null ? null : await db.typedMatch(row);
-  return other == null ? null : (message: message, row: row!, other: other);
+  final about = message.askAbout == null
+      ? null
+      : await _logged(db, message.askAbout!);
+  final twin = about == null ? null : await _entryOf(db, about);
+  if (message.status == IngestStatus.failed) {
+    final row = (await _parse(db, message))?.row;
+    if (row == null) return null;
+    final typed = await db.typedMatch(row);
+    if (typed == null && about == null) return null;
+    return (message: message, row: row, other: typed ?? twin?.entry);
+  }
+  final own = about == null ? null : await _entryOf(db, message);
+  // Deleting either entry by hand settles it.
+  if (own == null || twin == null) return null;
+  return switch ((own.entry, twin.entry)) {
+    (final TransactionRow row, final other) => (
+      message: message,
+      row: row,
+      other: other,
+    ),
+    // The later one was marked as a transfer or an investment since.
+    (final held, final TransactionRow row) => (
+      message: message,
+      row: row,
+      other: held,
+    ),
+    _ => null,
+  };
 }
 
 Future<List<Question>> _questions(AppDatabase db) async => [
-  for (final message in await db.watchFailedMessages().first)
+  for (final message
+      in await (db.select(db.ingestLog)
+            ..where(
+              (l) =>
+                  l.status.equalsValue(IngestStatus.failed) |
+                  l.askAbout.isNotNull(),
+            )
+            ..orderBy([(l) => OrderingTerm.desc(l.id)]))
+          .get())
     ?await _question(db, message),
 ];
 
@@ -319,20 +442,100 @@ Future<void> answerQuestion(
   required bool same,
 }) async {
   await db.transaction(() async {
-    final message = await _failed(db, question.message.id);
+    final message = await _logged(db, question.message.id);
     // Asked again, as the entry may have been changed or deleted meanwhile.
     if (message == null || await _question(db, message) != question) return;
-    await _read(
-      db,
-      message,
-      waited: true,
-      separate: !same,
-      join: same ? question.other : null,
+    if (message.status == IngestStatus.failed) {
+      final typed = await db.typedMatch(question.row);
+      if (same && typed == null) {
+        return _repeats(db, message, message.askAbout!);
+      }
+      return _read(
+        db,
+        message,
+        waited: true,
+        separate: !same,
+        join: same ? typed : null,
+      );
+    }
+    if (!same) {
+      return _write(
+        db,
+        message,
+        const IngestLogCompanion(askAbout: Value(null)),
+      );
+    }
+    final (own, twin) = (
+      (await _entryOf(db, message))!,
+      (await _entryOf(db, (await _logged(db, message.askAbout!))!))!,
     );
+    // The first stays, unless only the later one is a transfer or investment,
+    // or was changed by the user.
+    final keepOwn =
+        own.entry is! TransactionRow ||
+        twin.entry is TransactionRow &&
+            _changed(own.row) &&
+            !_changed(twin.row);
+    final (kept, gone) = keepOwn ? (own, twin) : (twin, own);
+    if (kept.entry is TransactionRow) await _fillIn(db, kept.row, gone.row);
+    await db.deleteTransaction(gone.row.id);
+    if (keepOwn) {
+      await _repeats(db, (await _logged(db, message.askAbout!))!, message.id);
+      await _write(
+        db,
+        message,
+        const IngestLogCompanion(askAbout: Value(null)),
+      );
+    } else {
+      await _repeats(db, message, message.askAbout!);
+    }
   });
   // A second message may have waited for the same entry.
   await readUnparsedAgain(db);
 }
+
+Future<void> _write(
+  AppDatabase db,
+  IngestLogRow message,
+  IngestLogCompanion changes,
+) => (db.update(
+  db.ingestLog,
+)..where((l) => l.id.equals(message.id))).write(changes);
+
+/// Notes that [message] tells of the same payment as the logged one [id].
+Future<void> _repeats(AppDatabase db, IngestLogRow message, int id) async {
+  final read = await _parse(db, message); // null once it has been added
+  await _write(
+    db,
+    message,
+    (read?.parsed.facts(read.row.bank!) ?? const IngestLogCompanion()).copyWith(
+      status: const Value(IngestStatus.ignored),
+      source: Value.absentIfNull(read?.row.source),
+      sameAs: Value(id),
+      askAbout: const Value(null),
+      rawText: const Value(null),
+    ),
+  );
+}
+
+bool _changed(TransactionRow row) =>
+    row.source == TransactionSource.manual ||
+    row.updatedAt.isAfter(row.createdAt);
+
+/// Gives [kept] what it lacks and [other] has, and changes nothing it has. A
+/// note is left empty if the user may have emptied it.
+Future<void> _fillIn(
+  AppDatabase db,
+  TransactionRow kept,
+  TransactionRow other,
+) => (db.update(db.transactions)..where((t) => t.id.equals(kept.id))).write(
+  TransactionsCompanion(
+    refNo: Value(kept.refNo ?? other.refNo),
+    counterparty: Value(kept.counterparty ?? other.counterparty),
+    categoryId: Value(kept.categoryId ?? other.categoryId),
+    note: Value(kept.note ?? (_changed(kept) ? null : other.note)),
+  ),
+);
 
 typedef _QuickAdd = ({
   TransactionType type,

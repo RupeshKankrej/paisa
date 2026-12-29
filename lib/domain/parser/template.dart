@@ -10,9 +10,12 @@ const partyPattern = '(?<party>.{1,300}?)';
 /// Named groups: amount, date, last4, party, and optionally ref and balance.
 /// Patterns run on the message's words, so line breaks are single spaces.
 class MessageTemplate {
-  MessageTemplate(this.type, String pattern)
+  MessageTemplate(this.type, String pattern, {this.isEmail = false})
     : pattern = RegExp(pattern, caseSensitive: false);
 
   final TransactionType type;
   final RegExp pattern;
+
+  /// Only an email is worded like this, however it reached Paisa.
+  final bool isEmail;
 }

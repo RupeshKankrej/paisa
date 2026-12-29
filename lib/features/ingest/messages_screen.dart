@@ -7,6 +7,7 @@ import '../../core/period.dart';
 import '../../data/database.dart';
 import '../../data/providers.dart';
 import '../../domain/models.dart';
+import '../../domain/parser/parser.dart';
 import '../../domain/row_title.dart';
 import 'ingest.dart';
 
@@ -106,7 +107,7 @@ class MessagesScreen extends ConsumerWidget {
                   GroupedCard(
                     children: [
                       for (final m in unread)
-                        ListTile(title: SelectableText(m.rawText ?? '')),
+                        _UnreadTile(messageWords(m.rawText ?? '')),
                     ],
                   ),
                 ],
@@ -114,6 +115,31 @@ class MessagesScreen extends ConsumerWidget {
             ),
     );
   }
+}
+
+/// The start of a message no format reads; an email can be long.
+class _UnreadTile extends StatelessWidget {
+  const _UnreadTile(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    title: Text(text, maxLines: 6, overflow: TextOverflow.ellipsis),
+    onTap: () => showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Message'),
+        content: SingleChildScrollView(child: SelectableText(text)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _QuestionCard extends ConsumerWidget {
@@ -155,6 +181,7 @@ class _QuestionCard extends ConsumerWidget {
       r.amountPaise,
     );
 
+    final deleted = question.other == null;
     void answer(bool same) =>
         answerQuestion(ref.read(databaseProvider), question, same: same);
     return GroupedCard(
@@ -174,7 +201,7 @@ class _QuestionCard extends ConsumerWidget {
             t.occurredAt,
             t.amountPaise,
           ),
-          _ => const SizedBox.shrink(),
+          _ => const ListTile(title: Text('An entry you deleted')),
         },
         Padding(
           padding: const EdgeInsets.all(12),
@@ -183,17 +210,19 @@ class _QuestionCard extends ConsumerWidget {
             spacing: 8,
             children: [
               Text(
-                'The message is not added yet.',
+                question.message.status == IngestStatus.failed
+                    ? 'The message is not added yet.'
+                    : 'Both are counted until you say.',
                 textAlign: TextAlign.center,
                 style: caption,
               ),
               FilledButton(
                 onPressed: () => answer(true),
-                child: const Text('Same payment'),
+                child: Text(deleted ? 'Leave it out' : 'Same payment'),
               ),
               OutlinedButton(
                 onPressed: () => answer(false),
-                child: const Text('Two payments'),
+                child: Text(deleted ? 'Add it' : 'Two payments'),
               ),
             ],
           ),

@@ -14,6 +14,7 @@ import '../../data/database.dart';
 import '../../data/providers.dart';
 import '../../domain/categories.dart';
 import '../../domain/models.dart';
+import 'entries.dart';
 import '../budgets/category_picker.dart';
 import '../investments/holding_entry_sheet.dart';
 import '../settings/account_picker.dart';
@@ -149,8 +150,10 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   String? _error;
 
   // An SMS row can stay uncategorised; SPEC 5.3 requires a category for manual.
-  bool get _categoryRequired =>
-      widget.existing?.source != TransactionSource.sms;
+  bool get _categoryRequired => !const [
+    TransactionSource.sms,
+    TransactionSource.email,
+  ].contains(widget.existing?.source);
 
   @override
   void initState() {
@@ -383,9 +386,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    final rawText = existing?.source == TransactionSource.sms
-        ? existing?.rawText
-        : null;
+    final rawText = existing?.messageText;
     final last4 = existing?.accountLast4;
     final accountId = _accountId ?? ref.watch(currentAccountProvider)?.id;
     final accounts = [
@@ -446,7 +447,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
               if (rawText != null)
                 ActionChip(
                   avatar: const Icon(Icons.sms_outlined, size: 18),
-                  label: const Text('from SMS'),
+                  label: Text(existing!.messageLabel),
                   onPressed: () => setState(() => _showRawText = !_showRawText),
                 ),
             ]),

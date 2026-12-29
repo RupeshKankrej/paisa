@@ -16,6 +16,7 @@ class ParsedMessage {
     required this.accountLast4,
     required this.refNo,
     this.balancePaise,
+    this.isEmail = false,
   });
 
   final TransactionType type;
@@ -27,6 +28,9 @@ class ParsedMessage {
 
   /// What the bank says the account holds after this, where it says so.
   final int? balancePaise;
+
+  /// See [MessageTemplate.isEmail].
+  final bool isEmail;
 }
 
 String normaliseMessage(String text) =>
@@ -125,6 +129,7 @@ ParsedMessage? parseMessage(String message, Bank bank) {
       accountLast4: match.namedGroup('last4')!,
       refNo: optional('ref'),
       balancePaise: Money.tryParse(optional('balance') ?? ''),
+      isEmail: template.isEmail,
     );
   }
   return null;
