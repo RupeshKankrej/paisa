@@ -36,7 +36,7 @@ Status: built on branch `phase-17-investments` (from `phase-16-balances`), not m
 7. The "Spent and remaining" widget after buying from the default account.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-29 (`d0f5340`, schema 9), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied, so the figures are for Rupesh to check. The profiles were renewed and expire on 2027-01-05 at 23:09 IST.
+- Installed on the iPhone 15 on 2026-12-29 (`d0f5340`, schema 9), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures and confirmed they look right. The profiles were renewed and expire on 2027-01-05 at 23:09 IST.
 - A purchase typed in with an account and its bank message both count until the message is marked and joined. Paisa offers the match but does nothing by itself.
 - A holding's name is cut in its page's title at large text; the list shows two lines of it.
 - What past sales made is not shown, only the gain on what is still held.
