@@ -21,6 +21,18 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(lines[1].contains("\"source\":\"share\""))
   }
 
+  func testTheIntentKeepsHowAMessageCame() async throws {
+    XCTAssertEqual(IngestBankMessageIntent().kind, .sms)
+    XCTAssertEqual(BankMessageKind.sms.source, "intent")
+    XCTAssertEqual(BankMessageKind.email.source, "email")
+    let empty = IngestBankMessageIntent()
+    empty.text = " \n\u{00A0}"
+    do {
+      _ = try await empty.perform()
+      XCTFail("an empty message was taken")
+    } catch is NoMessageText {}
+  }
+
   func testALongMessageIsCutBetweenWords() {
     XCTAssertEqual(Inbox.limited("Ref 600000000001"), "Ref 600000000001")
     let long = String(repeating: "x ", count: Inbox.maxLength / 2 - 4) + "Ref 600000000001"

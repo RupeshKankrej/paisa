@@ -55,6 +55,38 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('the setup steps open and close', (tester) async {
+    final db = AppDatabase(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: const MaterialApp(home: SettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (title, step) in [
+      ('Set up bank SMS', 'Kind to SMS'),
+      ('Set up bank emails', 'Kind to Email'),
+      ('Quick add', 'Back Tap'),
+    ]) {
+      await tester.scrollUntilVisible(find.text(title), 100);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(step), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
   testWidgets('Appearance is saved and themes the whole app', (tester) async {
     final db = AppDatabase(
       DatabaseConnection(
