@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/glass.dart';
 import 'app/router.dart';
 import 'core/theme/app_theme.dart';
+import 'data/price_updates.dart';
 import 'data/providers.dart';
 
 void main() {
@@ -26,11 +27,13 @@ class _PaisaAppState extends ConsumerState<PaisaApp> {
     _lifecycle = AppLifecycleListener(
       onResume: () {
         _drainInbox();
+        _refreshPrices();
         ref.invalidate(widgetSummaryProvider);
         ref.invalidate(glassProvider);
       },
     );
     _drainInbox();
+    _refreshPrices();
     ref.listenManual(widgetSummaryProvider, (_, json) {
       if (json == null) return;
       ref
@@ -55,6 +58,14 @@ class _PaisaAppState extends ConsumerState<PaisaApp> {
     _lifecycle.dispose();
     super.dispose();
   }
+
+  // Does nothing unless the user turned automatic prices on (SPEC 5.23).
+  void _refreshPrices() => ref
+      .read(priceUpdatesProvider.notifier)
+      .refreshIfDue()
+      .catchError(
+        (Object e) => debugPrint('Price refresh failed: ${e.runtimeType}'),
+      );
 
   // Only the type is logged: database errors can quote bank messages. Unacked
   // lines stay in the inbox and are retried on the next resume.

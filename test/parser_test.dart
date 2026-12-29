@@ -10,6 +10,11 @@ const creditSample =
     'for NEFT Cr-BANK0000001-DEMO PAY PRIVATE LIMITED-SAMPLE PERSONS-'
     'BANKN00000000001.Avl bal INR 2,34,567.89.';
 
+/// Invented values in the wording of a real one (docs/BACKLOG.md, Phase 2).
+const upiCreditSample =
+    'Credit Alert! Rs.2,500.50 credited to HDFC Bank A/c XX1111 on 31-10-26 '
+    'from VPA sample.person@okbank (UPI 600000000123)';
+
 void main() {
   group('golden messages', () {
     test('HDFC UPI debit', () {
@@ -34,7 +39,33 @@ void main() {
       );
       expect(parsed.date, DateTime(2026, 10, 28));
       expect(parsed.refNo, isNull);
+      expect(parsed.balancePaise, 23456789);
     });
+
+    test('HDFC UPI credit', () {
+      final parsed = parseMessage(upiCreditSample, Bank.hdfc)!;
+      expect(parsed.type, TransactionType.credit);
+      expect(parsed.amountPaise, 250050);
+      expect(parsed.accountLast4, '1111');
+      expect(parsed.counterparty, 'sample.person@okbank');
+      expect(parsed.date, DateTime(2026, 10, 31));
+      expect(parsed.refNo, '600000000123');
+      expect(parsed.balancePaise, isNull);
+    });
+  });
+
+  test('a balance that is missing or cut off does not lose the credit', () {
+    for (final (end, paise) in [
+      ('', null),
+      (' INR', null),
+      (' INR 500', 50000),
+      (' INR 500.5.', 50050),
+    ]) {
+      final text = creditSample.replaceFirst(' INR 2,34,567.89.', end);
+      final parsed = parseMessage(text, Bank.hdfc)!;
+      expect(parsed.amountPaise, 12345600, reason: end);
+      expect(parsed.balancePaise, paise, reason: end);
+    }
   });
 
   test('the debit as it arrives on several lines parses once normalised', () {

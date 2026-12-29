@@ -15,6 +15,7 @@ class ParsedMessage {
     required this.counterparty,
     required this.accountLast4,
     required this.refNo,
+    this.balancePaise,
   });
 
   final TransactionType type;
@@ -23,6 +24,9 @@ class ParsedMessage {
   final String counterparty;
   final String accountLast4;
   final String? refNo;
+
+  /// What the bank says the account holds after this, where it says so.
+  final int? balancePaise;
 }
 
 String normaliseMessage(String text) =>
@@ -44,13 +48,16 @@ ParsedMessage? parseMessage(String normalised, Bank bank) {
     final amount = Money.tryParse(match.namedGroup('amount')!);
     final date = parseMessageDate(match.namedGroup('date')!);
     if (amount == null || date == null) return null;
+    String? optional(String group) =>
+        match.groupNames.contains(group) ? match.namedGroup(group) : null;
     return ParsedMessage(
       type: template.type,
       amountPaise: amount,
       date: date,
       counterparty: match.namedGroup('party')!.trim(),
       accountLast4: match.namedGroup('last4')!,
-      refNo: match.groupNames.contains('ref') ? match.namedGroup('ref') : null,
+      refNo: optional('ref'),
+      balancePaise: Money.tryParse(optional('balance') ?? ''),
     );
   }
   return null;

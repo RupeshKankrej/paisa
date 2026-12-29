@@ -30,9 +30,10 @@ Future<bool> confirmDeleteCategory(
   if (!context.mounted) return false;
   final confirmed = await showAppSheet<bool>(
     context,
-    isScrollControlled: false,
+    useSafeArea: true,
+    // Scrolls at large text sizes, so Cancel is never off the screen.
     builder: (sheet) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -54,13 +55,13 @@ Future<bool> confirmDeleteCategory(
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.delete,
-                foregroundColor: context.palette.textPrimary,
+                foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(52),
               ),
               onPressed: () => Navigator.of(sheet).pop(true),
               child: const Text('Delete category'),
             ),
-            _SecondaryButton(
+            SecondaryButton(
               label: 'Cancel',
               onPressed: () => Navigator.of(sheet).pop(false),
             ),
@@ -72,8 +73,12 @@ Future<bool> confirmDeleteCategory(
   return confirmed ?? false;
 }
 
-class _SecondaryButton extends StatelessWidget {
-  const _SecondaryButton({required this.label, required this.onPressed});
+class SecondaryButton extends StatelessWidget {
+  const SecondaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
 
   final String label;
   final VoidCallback onPressed;
@@ -87,6 +92,159 @@ class _SecondaryButton extends StatelessWidget {
     ),
     onPressed: onPressed,
     child: Text(label),
+  );
+}
+
+/// The name, emoji and colour of a category or an account, and the native emoji
+/// keyboard behind them.
+mixin LookFields<T extends StatefulWidget> on State<T> {
+  final name = TextEditingController();
+  late String emoji;
+  late int color;
+  var showPalette = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _emojiInput.setMethodCallHandler((call) async {
+      final typed = lastEmoji(call.arguments as String);
+      if (call.method == 'typed' && typed != null && mounted) {
+        setState(() => emoji = typed);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _emojiInput.setMethodCallHandler(null);
+    _emojiCall('close');
+    name.dispose();
+    super.dispose();
+  }
+
+  void _openEmojiKeyboard() {
+    FocusScope.of(context).unfocus();
+    setState(() => showPalette = false);
+    _emojiCall('open');
+  }
+
+  /// For any other text field on the sheet, or two keyboards compete.
+  void closeEmojiKeyboard() => _emojiCall('close');
+
+  Widget lookRow({
+    required String hint,
+    required bool autofocus,
+    required bool taken,
+  }) {
+    final fieldShape = BoxDecoration(
+      color: context.palette.surfaceRaised,
+      borderRadius: BorderRadius.circular(AppRadii.chip),
+    );
+    return Row(
+      spacing: 8,
+      children: [
+        Expanded(
+          child: TextField(
+            key: const Key('category-name'),
+            controller: name,
+            autofocus: autofocus,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              hintText: hint,
+              filled: true,
+              fillColor: context.palette.surfaceRaised,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadii.chip),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadii.chip),
+                borderSide: BorderSide(
+                  color: context.palette.textPrimary,
+                  width: 2,
+                ),
+              ),
+              errorText: taken ? 'Already exists' : null,
+            ),
+            onTap: () {
+              _emojiCall('close');
+              setState(() => showPalette = false);
+            },
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: 'Emoji',
+          child: InkWell(
+            key: const Key('category-emoji'),
+            borderRadius: BorderRadius.circular(AppRadii.chip),
+            onTap: _openEmojiKeyboard,
+            child: Container(
+              width: 56,
+              height: 56,
+              alignment: Alignment.center,
+              decoration: fieldShape,
+              child: Text(
+                emoji,
+                semanticsLabel: '',
+                style: const TextStyle(fontSize: 24),
+              ),
+            ),
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: 'Colour',
+          child: InkWell(
+            key: const Key('category-colour'),
+            borderRadius: BorderRadius.circular(AppRadii.chip),
+            onTap: () {
+              FocusScope.of(context).unfocus();
+              _emojiCall('close');
+              setState(() => showPalette = !showPalette);
+            },
+            child: Container(
+              width: 56,
+              height: 56,
+              alignment: Alignment.center,
+              decoration: fieldShape,
+              child: CircleAvatar(radius: 14, backgroundColor: Color(color)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget swatches() => GridView.count(
+    shrinkWrap: true,
+    physics: const NeverScrollableScrollPhysics(),
+    crossAxisCount: 7,
+    mainAxisSpacing: 8,
+    crossAxisSpacing: 5, // 44-point swatches on a small iPhone
+    children: [
+      for (final (i, swatch) in categoryPalette.indexed)
+        Semantics(
+          button: true,
+          selected: swatch == color,
+          label: 'Colour ${i + 1}',
+          child: InkWell(
+            key: Key('swatch-$i'),
+            customBorder: const CircleBorder(),
+            onTap: () => setState(() => color = swatch),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color(swatch),
+                border: swatch == color
+                    ? Border.all(color: context.palette.textPrimary, width: 3)
+                    : null,
+              ),
+            ),
+          ),
+        ),
+    ],
   );
 }
 
@@ -111,36 +269,16 @@ class _CategoryEditSheet extends ConsumerStatefulWidget {
   ConsumerState<_CategoryEditSheet> createState() => _CategoryEditSheetState();
 }
 
-class _CategoryEditSheetState extends ConsumerState<_CategoryEditSheet> {
-  late final _name = TextEditingController(text: widget.existing?.name);
-  late var _emoji = widget.existing?.emoji ?? defaultCategoryEmoji;
-  late var _color = widget.existing?.color ?? defaultCategoryColor;
-  var _showPalette = false;
+class _CategoryEditSheetState extends ConsumerState<_CategoryEditSheet>
+    with LookFields {
   var _saving = false; // a second tap during the pop would close the page below
 
   @override
   void initState() {
     super.initState();
-    _emojiInput.setMethodCallHandler((call) async {
-      final emoji = lastEmoji(call.arguments as String);
-      if (call.method == 'typed' && emoji != null && mounted) {
-        setState(() => _emoji = emoji);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _emojiInput.setMethodCallHandler(null);
-    _emojiCall('close');
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _openEmojiKeyboard() {
-    FocusScope.of(context).unfocus();
-    setState(() => _showPalette = false);
-    _emojiCall('open');
+    name.text = widget.existing?.name ?? '';
+    emoji = widget.existing?.emoji ?? defaultCategoryEmoji;
+    color = widget.existing?.color ?? defaultCategoryColor;
   }
 
   bool get _taken {
@@ -148,7 +286,7 @@ class _CategoryEditSheetState extends ConsumerState<_CategoryEditSheet> {
     return nameTaken([
       for (final c in all)
         if (c.type == widget.type && c.id != widget.existing?.id) c.name,
-    ], _name.text);
+    ], name.text);
   }
 
   Future<void> _save() async {
@@ -159,18 +297,18 @@ class _CategoryEditSheetState extends ConsumerState<_CategoryEditSheet> {
     if (existing != null) {
       await db.updateCategory(
         existing.id,
-        name: _name.text,
-        emoji: _emoji,
-        color: _color,
+        name: name.text,
+        emoji: emoji,
+        color: color,
       );
       if (mounted) Navigator.of(context).pop();
       return;
     }
     final added = await db.addCategory(
-      name: _name.text,
+      name: name.text,
       type: widget.type,
-      emoji: _emoji,
-      color: _color,
+      emoji: emoji,
+      color: color,
     );
     if (mounted) Navigator.of(context).pop(added);
   }
@@ -195,11 +333,7 @@ class _CategoryEditSheetState extends ConsumerState<_CategoryEditSheet> {
     final existing = widget.existing;
     final typeName = widget.type == CategoryType.expense ? 'expense' : 'income';
     final taken = _taken;
-    final canSave = _name.text.trim().isNotEmpty && !taken && !_saving;
-    final fieldShape = BoxDecoration(
-      color: context.palette.surfaceRaised,
-      borderRadius: BorderRadius.circular(AppRadii.chip),
-    );
+    final canSave = name.text.trim().isNotEmpty && !taken && !_saving;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -226,90 +360,17 @@ class _CategoryEditSheetState extends ConsumerState<_CategoryEditSheet> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Row(
-                spacing: 8,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('category-name'),
-                      controller: _name,
-                      autofocus: existing == null,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: 'Category name',
-                        filled: true,
-                        fillColor: context.palette.surfaceRaised,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppRadii.chip),
-                          borderSide: BorderSide.none,
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppRadii.chip),
-                          borderSide: BorderSide(
-                            color: context.palette.textPrimary,
-                            width: 2,
-                          ),
-                        ),
-                        errorText: taken ? 'Already exists' : null,
-                      ),
-                      onTap: () {
-                        _emojiCall('close');
-                        setState(() => _showPalette = false);
-                      },
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                  Semantics(
-                    button: true,
-                    label: 'Emoji',
-                    child: InkWell(
-                      key: const Key('category-emoji'),
-                      borderRadius: BorderRadius.circular(AppRadii.chip),
-                      onTap: _openEmojiKeyboard,
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: fieldShape,
-                        child: Text(
-                          _emoji,
-                          semanticsLabel: '',
-                          style: const TextStyle(fontSize: 24),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Semantics(
-                    button: true,
-                    label: 'Colour',
-                    child: InkWell(
-                      key: const Key('category-colour'),
-                      borderRadius: BorderRadius.circular(AppRadii.chip),
-                      onTap: () {
-                        FocusScope.of(context).unfocus();
-                        _emojiCall('close');
-                        setState(() => _showPalette = !_showPalette);
-                      },
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: fieldShape,
-                        child: CircleAvatar(
-                          radius: 14,
-                          backgroundColor: Color(_color),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              lookRow(
+                hint: 'Category name',
+                autofocus: existing == null,
+                taken: taken,
               ),
               Row(
                 spacing: 8,
                 children: [
                   if (existing != null)
                     Expanded(
-                      child: _SecondaryButton(
+                      child: SecondaryButton(
                         label: 'Delete',
                         onPressed: () => _delete(existing),
                       ),
@@ -325,39 +386,7 @@ class _CategoryEditSheetState extends ConsumerState<_CategoryEditSheet> {
                   ),
                 ],
               ),
-              if (_showPalette)
-                GridView.count(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 7,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  children: [
-                    for (final (i, color) in categoryPalette.indexed)
-                      Semantics(
-                        button: true,
-                        selected: color == _color,
-                        label: 'Colour ${i + 1}',
-                        child: InkWell(
-                          key: Key('swatch-$i'),
-                          customBorder: const CircleBorder(),
-                          onTap: () => setState(() => _color = color),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(color),
-                              border: color == _color
-                                  ? Border.all(
-                                      color: context.palette.textPrimary,
-                                      width: 3,
-                                    )
-                                  : null,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+              if (showPalette) swatches(),
               if (existing != null && existing.isArchived)
                 TextButton(
                   onPressed: () => _unarchive(existing),

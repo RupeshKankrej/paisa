@@ -49,3 +49,7 @@ app.*.map.json
 
 # Real financial exports; this repo is public.
 docs/design/reference/Quanto_Transactions_*.csv
+
+# Screenshots and recordings of another app, kept on this Mac only.
+docs/design/reference/*.png
+docs/design/reference/*.mp4

@@ -37,15 +37,17 @@ class ReducibleIosTransitions extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => context.reduceMotion
-      ? child
-      : const CupertinoPageTransitionsBuilder().buildTransitions(
-          route,
-          context,
-          animation,
-          secondaryAnimation,
-          child,
-        );
+  ) {
+    // The page still follows a finger swiping back, but never moves by itself.
+    final still = context.reduceMotion && !route.popGestureInProgress;
+    return const CupertinoPageTransitionsBuilder().buildTransitions(
+      route,
+      context,
+      still ? kAlwaysCompleteAnimation : animation,
+      still ? kAlwaysDismissedAnimation : secondaryAnimation,
+      child,
+    );
+  }
 }
 
 /// Fades and slides [child] in once, staggered by [index]. From the 11th item

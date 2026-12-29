@@ -32,6 +32,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('HDFC Bank · HDFC'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Add tracked sender'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add tracked sender'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));

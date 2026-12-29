@@ -16,6 +16,14 @@ import 'package:paisa/features/settings/accounts_screen.dart';
 import 'package:paisa/features/settings/settings_screen.dart';
 import 'package:paisa/main.dart';
 
+/// Closing the database waits for its first queries, which need real time.
+Future<void> letLoad(WidgetTester tester) async {
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 20)),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('five tabs switch, and Categories lists categories', (
     tester,
@@ -177,6 +185,7 @@ void main() {
     expect(saved!.single.categoryId, food.id);
     expect(saved.single.amountPaise, 500);
 
+    await letLoad(tester);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });
@@ -210,6 +219,7 @@ void main() {
       tester.getBottomLeft(find.byType(FloatingActionButton)).dy,
       lessThan(tester.getTopLeft(find.byType(PillNavBar)).dy),
     );
+    await letLoad(tester);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });
@@ -241,6 +251,7 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 336 * 3);
     await tester.pump();
     expect(tester.getRect(fab), before);
+    await letLoad(tester);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });

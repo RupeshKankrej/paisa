@@ -1,5 +1,207 @@
 # Progress
 
+## Phase 18: Automatic prices (2026-12-29)
+
+Status: built on branch `phase-18-prices` (from Phase 17), not merged or pushed. SPEC 5.23. **Not on the iPhone, which has Phase 17 (schema 9).**
+
+### What was built
+- **Sources:** AMFI's own daily file for funds. **No automatic stock prices:** NSE's terms forbid automated collection and BSE's forbid reproducing its data. Links and findings are in SPEC 5.23.
+- **Setting:** Settings → Automatic prices, off by default. It says what is sent and to whom. While it is off nothing goes online.
+- **Refresh:** by itself once a day at most, on opening Paisa or coming back to it, and only with a linked fund; Refresh on the Mutual funds list and in the setting.
+- **Linking:** "Price from AMFI" on a fund's page: search, pick, or remove the link.
+- **Prices:** pure Dart in `lib/domain/fund_prices.dart`; the download is `lib/data/nav_download.dart`, the only file that can go online, which a test checks.
+- **Data:** schema 10 adds `holdings.code_name` and `holding_prices.fetched_code`, both empty for existing rows. Backups from schema 5 to 9 restore.
+
+### Decisions
+- The whole list is downloaded and searched on the phone, so not even fund codes are sent. It is kept in memory only, as AMFI's terms bar storing much of its site.
+- A price typed in for the same day or later always wins.
+- Fund codes typed in during Phase 17 were labelled a note, so they do not become links by themselves. The search starts with them.
+- The edit sheet no longer asks for a fund code; the link replaces it. A stock keeps its symbol as a note.
+- A failed automatic try counts as the day's, so a bad connection is not asked again and again. Refresh always works.
+- A price more than ten times up or down from the last one is refused, and the fund says so.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 430 passed, 36 more than Phase 17; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_9.sql` and what the Phase 17 build showed for it were recorded before any change. After the upgrade every amount is the same: the four tabs for two months, Accounts, the savings entries, the fund list and the fund's page, for both accounts.
+- Off, offline, timeout, redirect, truncated, oversized (also when compressed) and malformed answers, and the exact bytes of the request, against a local server and an invented file.
+- **One live check of AMFI** with the app's own code from a script on the Mac, 2026-12-29 at about 23:20 IST: downloaded in 0.8 s, read in 0.07 s, 14,326 funds; the 247 lines left out all have a price of 0.
+- Rendered with invented data: every new screen in light and dark, iPhone SE and 15, normal and 1.35x text. No overflow.
+- The iOS app builds for the simulator. It was not run there or on the iPhone.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every figure is as before, and Settings → Automatic prices is Off.
+2. Turn it on, open one fund → Price from AMFI, and pick the one on your statement (Direct or Regular, Growth or IDCW). Its price and date match the fund's own app.
+3. The history shows the new price "From AMFI" and the old ones "Typed in".
+4. Close and open Paisa twice: the "Last updated" time does not move the second time. Refresh moves it.
+5. Flight mode → Refresh: a short message, the last good date, and no price changes.
+6. Open Paisa the next day: the price is newer without doing anything.
+7. Type today's price for a linked fund, then Refresh: yours stays.
+8. VoiceOver on the switch, Refresh and the search results.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-29 (`4155087`, schema 10), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures and fund prices and confirmed they look right. The profiles expire on 2027-01-05 at 23:09 IST.
+- Not run on the iPhone or in the simulator, so the download has not been tried from iOS itself.
+- AMFI may change the file. Paisa then says it cannot read it and prices stay as they were.
+- Two funds in the list can have the same name and differ only in code and price; compare the price before picking.
+- After a merger or split of a fund, its code or price can change by more than the rule allows; the fund's page then says that it has no usable price.
+
+## Phase 17: Investments (2026-12-29)
+
+Status: built on branch `phase-17-investments` (from `phase-16-balances`), not merged or pushed. SPEC 5.22. **Not on the iPhone, which has Phase 16 (schema 8).**
+
+### What was built
+- **Data:** schema 9 adds `holdings`, `trades` and `holding_prices` and touches nothing else. Backups from schema 5 to 8 restore.
+- **Maths** (`lib/domain/holdings.dart`, pure Dart, no doubles): units, average cost, value, gain and percent, with `BigInt` inside so large figures cannot overflow. The rules are in SPEC 5.22.
+- **Accounts tab:** an Investments section, a list per kind and a page per holding: Buy, Sell, Update price, edit, delete with Undo. The total includes them and names any without a price.
+- **Accounts:** a purchase or sale can name an account and then works like a transfer in balances, "left this month", Activity, the savings entries, Budget, Summary and the widget's "left".
+- **Mark as investment** on a bank message, for purchases and sales, with **Not an investment** to undo. With two or more accounts the button in the edit sheet is now "Mark as…", which offers transfer or investment.
+- **Exports:** an Investments sheet in Excel, a section in the AI report, three tables in JSON. CSV leaves them out, and Settings says so.
+
+### Decisions
+- The starting units hold everything dated up to that moment, as a balance point does. Without this, marking an old SIP message would add its units twice.
+- "Invested" on Budget and Summary: SPEC 5.22 has a purchase lower "left this month", so the line for transfers says why. No value or gain is on those tabs.
+- The widget's JSON keeps its shape: `transfers_paise` now nets investments too, so its "moved out" text stays true. No Swift changed.
+- Excel's month file lists holdings as they are on the export day; only purchases and sales are the month's.
+- The keypad part of the transfer sheet is now `KeypadSheet`, shared with the new sheets.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 394 passed, 42 more than Phase 16; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_8.sql` was written by the Phase 16 build, before any change. After the upgrade every amount that build showed is the same: the four tabs for two months and both accounts (the savings account's Analytics is not compared, as its chart labels cannot be told from its amounts), the Accounts tab and the savings entries.
+- A fund worked by hand with four-decimal units, two purchases and a partial sale, in the maths tests and again through the screens; the largest figures the keypad takes (`test/holdings_test.dart`, `test/investments_test.dart`).
+- Rendered with invented data and San Francisco: every new screen in light and dark, iPhone SE and 15, normal and 1.35x text. No overflow.
+- The iOS app builds for the simulator. It was not run there or on the iPhone.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every figure is as before, and the Accounts tab has an empty Investments section.
+2. Add one fund with units, what you paid and today's price, from the fund's own app. Value and gain match that app to the rupee, and the total grew by the value.
+3. Add a stock without a price: it is named under the total as not counted.
+4. Buy with an account: that account goes down by the amount, Activity shows a neutral row, and spending does not move.
+5. Open the bank message of a real SIP → Mark as… → Mark as investment. It leaves spending; then Not an investment brings it back as it was.
+6. VoiceOver on a gain and on a loss; Buy and Update price with the keypad on the phone.
+7. The "Spent and remaining" widget after buying from the default account.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-29 (`d0f5340`, schema 9), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures and confirmed they look right. The profiles were renewed and expire on 2027-01-05 at 23:09 IST.
+- A purchase typed in with an account and its bank message both count until the message is marked and joined. Paisa offers the match but does nothing by itself.
+- A holding's name is cut in its page's title at large text; the list shows two lines of it.
+- What past sales made is not shown, only the gain on what is still held.
+- Automatic prices are Phase 18; Rupesh said yes to going online for them on 2026-12-29.
+
+## Phase 16: Balances (2026-12-29)
+
+Status: built on branch `phase-16-balances` (from `phase-15-accounts`), not merged or pushed. SPEC 5.21. **On the iPhone since 2026-12-29 (schema 8).**
+
+### What was built
+- **Data:** schema 8 adds `balance_points` and `transfers` and touches nothing else. Backups from schema 5, 6 and 7 restore.
+- **Balance maths** (`lib/domain/balances.dart`, pure Dart): latest point plus everything after it, computed each time. A row dated up to and including the point's moment is already in it.
+- **Savings accounts:** adding one asks for today's balance. A tap on the Accounts tab makes it current and opens its entries with the balance after each, Transfer and Set balance. Budget shows the balance too. One with no balance shows a dash and asks.
+- **Transfers:** add, edit, delete with Undo. They lower or raise "left this month" on Budget, Summary, the Accounts tab and the widget, on a line of their own, and no spending or income figure.
+- **Mark as transfer** at the top of a bank message's edit sheet, joining the other account's matching row; **Not a transfer** in the transfer's sheet puts the rows back.
+- **Total balance** at the top of the Accounts tab, with its two parts and the name of every account it leaves out.
+- **Parser:** the HDFC UPI credit, and "Avl bal". When the bank's newest figure differs from Paisa's, the account says "bank differs" and its entries offer it.
+- **Duplicate check:** also compares type, bank and account digits, so both messages of an own transfer are kept.
+- **Exports:** a Transfers sheet in Excel, a section in the AI report, both tables in JSON. CSV leaves transfers out, and Settings says so.
+
+### Decisions
+- A transfer keeps the rows it was marked from as JSON, so undoing restores name, category, note and message text.
+- The second message of a marked transfer joins it by itself when it arrives later: same amount, right accounts, within two days, and no conflicting ref.
+- Marking also offers a matching row typed in by hand, as the second bank's account is filled by hand. The match can be unticked.
+- A UPI credit's party goes to the note, as for other messages.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 352 passed, 48 of them new in this phase; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_7.sql` was written by the Phase 15 build. After the upgrade both accounts show what that build showed on Activity and Budget, and the salary account also on Summary and Analytics.
+- A savings balance worked by hand over two months with salary day 28 matches after every entry (`test/balances_test.dart`).
+- Rendered with invented data: every new screen in light and dark, iPhone SE and 15, normal and 1.35x text. No overflow.
+- The iOS app and widget build for the simulator. They were not run there, so the widget's new text has not been seen.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every Phase 15 figure is as before; the savings account shows a dash and "set balance".
+2. Accounts → the savings account → Set balance: the total at the top is that plus what is left this month.
+3. Transfer from salary to savings: savings goes up, "left this month" goes down by the same, the total stays the same, and Activity's spending does not move.
+4. Edit a bank message that was a transfer → Mark as transfer; then open the transfer → Not a transfer. The row is back as it was.
+5. The next real UPI credit lands in Activity and not in Unparsed messages.
+6. The "Spent and remaining" widget after a transfer: the month's line also says how much moved, and is readable.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-29 (`a6fa990`), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures and confirmed they look right. The profiles still expire on 2027-01-05.
+- The UPI credit template was built from the wording noted in the backlog, part of which was cut there; a real one still has to confirm it. The one already in Unparsed is not read again (backlog).
+- No bank but HDFC is read. The second bank's name and sample messages are still needed.
+- The add sheet has no time of day, so a row for earlier today, typed after Set balance, still changes the balance. Set balance again corrects it.
+- A long account name is still cut on the Accounts tab of an iPhone SE.
+
+## Phase 15: Accounts (2026-12-29)
+
+Status: built on branch `phase-15-accounts` (from `phase-14-polish` plus the spec commit), not merged or pushed. SPEC 5.20. **The first build (9829f26, schema 6) is on the iPhone; the second, with separate accounts (schema 7), is not installed.**
+
+Rupesh tried the first build and asked for accounts to be fully separate, not one shared view with a filter. The second build does that and removes the first one's All accounts filter.
+
+### What was built
+- **Data:** `accounts`, and `account_id` on transactions (schema 6), then on `salary` and `budgets` (schema 7). From schema 5 or older every row goes into one "Salary account", the default. From 6 the shared salary and limits go to the default account, or to the first salary account if the default is a savings one. Backups of any of these restore.
+- **One current account** (`current_account` setting), remembered across launches. `transactionsProvider`, `allTransactionsProvider`, `salaryAmountsProvider` and `budgetAmountsProvider` return only its data, so the four tabs cannot mix accounts. Only the Accounts tab, the widget and the exports read the `everyAccount…` ones.
+- **Switcher:** the current account's emoji and name in the top bar of Activity, Summary, Budget and Analytics, with two or more accounts. On the Accounts tab a tap makes an account current, which is marked, and the pencil edits it.
+- **Salary and limits per account.** Settings → Salary names the account. A savings account's Budget shows what was spent and its own limits, with no salary or cap.
+- **Add sheet:** starts on the current account; saving to another one switches to it. Recent names and notes follow the sheet's account. Widget add links start on the default account.
+- **Routing:** a bank message goes to the account with its last 4 digits, archived or not, else to the default. Quick add, the widget and CSV rows with an unknown account use the default.
+- **Accounts tab:** add, edit, hold and drag to reorder; Delete for an account with no transactions, Archive for one with some, neither for the default; Make default. Giving an account digits that are on rows elsewhere offers to move those rows.
+- **Exports:** account names in CSV, Excel (last column) and the AI report, which masks an account's digits if they are in its name. Excel's Summary has a section per account, and the AI report a row per account and month.
+
+### Decisions
+- Archiving or deleting the current account goes back to the default one. An archived account can still be tapped on the Accounts tab to look at its rows.
+- With no salary set, a salary account shows what was spent.
+- Deleting an account, which must have no transactions, also deletes its salary and limits.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test`: 304 passed, 38 of them new in this phase; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_5.sql` and `schema_6.sql` are databases the Phase 14 and first Phase 15 builds wrote, with sample rows; the second adds a savings account. Every amount Phase 14 showed on the four tabs for two months was recorded. After either upgrade the first account shows exactly those, and the savings account only its own (`test/accounts_migration_test.dart`).
+- A test gives two accounts different names, amounts, categories and limits, and searches all text on the four tabs and the day sheet of each for anything of the other.
+- Rendered with sample data in light and dark: both accounts on all four tabs, the switcher and the Accounts tab, on iPhone SE and 15, at normal and 1.35x text.
+- The iOS app builds for the simulator. It was not run there, and this build was not run on the iPhone.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. The first account's figures are as before, less any rows of other accounts, and it has the salary and limits.
+2. Switch account from the top bar of each tab, close and reopen Paisa: it is on the same account.
+3. The savings account's Budget has no salary; set a limit there and check the salary account's limits did not change.
+4. Add an expense to the other account with the chip: Paisa moves to that account and shows it.
+5. Quick add by Back Tap lands in the default account, which the widget shows.
+
+### Open issues
+- The separate-accounts build (`ea8a3ce`, schema 7) was installed on the iPhone 15 on 2026-12-29, in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures and confirmed they look right. The profiles still expire on 2027-01-05.
+- The first build (schema 6) was installed on the iPhone 15 on 2026-12-29, in place with `devicectl`, with Phase 14; Rupesh made a backup first. It launched and stayed open; the data was not read or copied, so the totals are for Rupesh to check. The profiles expire on 2027-01-05.
+- Which bank the second account is with. Until sample messages exist, only HDFC messages are read, and other accounts are filled by hand.
+- On an iPhone SE the Accounts tab cuts a name like "Savings account" by a few letters.
+
+## Phase 14: Polish (2026-12-29)
+
+Status: built on branch `phase-14-polish` (from `phase-13e-fab-keyboard`, whose code is the same as `main`), not merged. A review of every screen with sample data; Rupesh agreed the ten fixes. No layout, feature or copy was redesigned.
+
+### What was built
+1. **+ button:** lists have the pill nav's height in their bottom padding again, so the last row scrolls clear. Phase 13e lost it: `MediaQuery.removeViewInsets` in the tab shell used the context above the `Scaffold`, which dropped the padding `extendBody` adds. The button also slides away while a list scrolls down (`fabTuckedProvider`) and returns on scrolling up, at the top, on a tab change, or when the list no longer scrolls.
+2. **Large text:** above 1.2x, amounts go under the name (`NameAndAmounts`), the category grid has three columns, a Settings value goes under its title and the add sheet scrolls. Chart labels, calendar cells and keypad digits stop at 1.2x and tab labels are fixed, as in iOS. The delete sheet scrolls.
+3. **Budget ring:** 12 pt of top padding, as a scrolling list clipped the stroke that is drawn outside the box.
+4. **Light theme:** darker green and red for text (`palette.income`, `palette.debit`). Red shapes all use `AppColors.delete`.
+5. **Top fade:** Activity and Summary fade out under the clock once scrolled. The clock is now dark in the light theme; it was white, as a transparent app bar counts as black.
+6. **Small iPhone:** the add sheet uses 48 pt keys and keeps the category strip in view above them.
+7. **Uncategorised rows:** readable text, dimmed icon.
+8. **Dialogs, date pickers and the Undo bar** use the card colours and radii.
+9. **Accessibility:** VoiceOver names Backspace and the decimal point and calls the keys buttons; the month caption, salary, Expense/Income control and colour swatches are at least 44 pt; swipe-back works under Reduce Motion.
+10. **Allocate:** amounts at 15 pt, as on Budget.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test`: 269 passed, 12 of them new (`test/polish_test.dart`).
+- All screens, sheets and dialogs re-rendered with sample data: empty, normal and extreme months, light and dark, SE and Pro Max sizes, 1.35x and 2x text. No overflow left.
+- iPhone 18 Pro simulator with sample data and live Liquid Glass: Activity, Summary, Budget and the add sheet. Not run on the iPhone.
+
+### What to verify on the device
+1. Scroll Activity down: the + button slides away smoothly at 60 Hz, and comes back on scrolling up.
+2. Light mode: the clock is dark and readable on every tab.
+3. Reduce Motion on: swipe back from Settings.
+4. The keyboard over Name and Note at a larger text size.
+
+### Open issues
+- Installed on the iPhone with Phase 15 on 2026-12-29.
+- The open Name/Note field is 36 pt high, and filter chips look the same height as before.
+
 ## Phase 13e: + button and the keyboard (2026-11-06)
 
 Status: built on branch `phase-13e-fab-keyboard` (from `phase-13d-field-fixes`), not merged.
@@ -13,6 +215,9 @@ Status: built on branch `phase-13e-fab-keyboard` (from `phase-13d-field-fixes`),
 ### What to verify on the device
 1. Open the add sheet, tap Name: the + button behind the sheet does not move.
 2. Settings → Add tracked sender (a dialog) still rises above the keyboard.
+
+### Open issues
+- The free-team install expired on 2026-11-06 ("Paisa is no longer available"). It was re-signed from this branch and installed in place with `devicectl`, and the DB was byte-identical afterwards. Re-signed again on 2026-11-14 the same way (DB byte-identical). Re-signed again on 2026-11-22 (DB byte-identical). Re-signed again on 2026-11-29 (DB byte-identical). Re-signed again on 2026-12-07 (DB byte-identical). Re-signed again on 2026-12-14 (DB byte-identical). Re-signed early on 2026-12-16 (DB byte-identical); Xcode reuses a still-valid cached profile, so the three in ~/Library/Developer/Xcode/UserData/Provisioning Profiles were moved aside first. Re-signed again on 2026-12-23 (DB byte-identical). Re-signed early on 2026-12-26 (DB byte-identical). The profile expires 2027-01-02.
 
 ## Phase 13d: Field fixes (2026-11-06)
 

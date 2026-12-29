@@ -90,7 +90,7 @@ void main() {
           categoryId: const Value(1),
         ),
       );
-      await db.setBudget(1, null, 500);
+      await db.setBudget(1, 1, null, 500);
       await db.setCategoryFilter({1});
 
       await db.deleteCategory(1);
@@ -122,7 +122,13 @@ void main() {
   test('one salary default and one override per month', () async {
     Future<int> add(String? month) => db
         .into(db.salary)
-        .insert(SalaryCompanion.insert(month: Value(month), amountPaise: 100));
+        .insert(
+          SalaryCompanion.insert(
+            accountId: 1,
+            month: Value(month),
+            amountPaise: 100,
+          ),
+        );
     await add(null);
     await add('2026-10');
     await expectLater(add(null), throwsA(isA<SqliteException>()));
@@ -134,6 +140,7 @@ void main() {
         .into(db.budgets)
         .insert(
           BudgetsCompanion.insert(
+            accountId: 1,
             categoryId: category,
             month: Value(month),
             amountPaise: 100,

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/theme/motion.dart';
+import '../data/providers.dart';
 import '../features/budgets/budget_screen.dart';
 import '../features/budgets/categories_screen.dart';
 import '../features/dashboards/dashboards_screen.dart';
@@ -95,23 +98,59 @@ const _navItems = <PillNavItem>[
   ),
 ];
 
-class _TabShell extends StatelessWidget {
+class _TabShell extends ConsumerWidget {
   const _TabShell({required this.shell});
 
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    void tuck(bool value) => ref.read(fabTuckedProvider.notifier).state = value;
     // No tab has a text field of its own; the keyboard only comes with sheets
     // and dialogs on the root navigator, which read the inset themselves. So
     // the tabs ignore it, and the + button stays put under an open sheet.
     return Scaffold(
       extendBody: true, // lists scroll under the floating pill
       resizeToAvoidBottomInset: false,
-      body: MediaQuery.removeViewInsets(
-        context: context,
-        removeBottom: true,
-        child: shell,
+      // The Builder's context has the bottom padding extendBody adds for the pill.
+      body: Builder(
+        builder: (context) => MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: true,
+          // The + button moves aside while a list is scrolled down.
+          child: NotificationListener<UserScrollNotification>(
+            onNotification: (scroll) {
+              final list = scroll.metrics;
+              // A page sliding away can still be moving under the finger.
+              final tab = scroll.context
+                  ?.getInheritedWidgetOfExactType<TabScope>();
+              if (list.axis != Axis.vertical || !(tab?.active ?? true)) {
+                return false;
+              }
+              switch (scroll.direction) {
+                case ScrollDirection.reverse:
+                  tuck(list.maxScrollExtent > 0);
+                case ScrollDirection.forward:
+                  tuck(false);
+                case ScrollDirection.idle:
+                  // At rest at its top, a list always has the button.
+                  if (list.pixels <= list.minScrollExtent) tuck(false);
+              }
+              return false;
+            },
+            // A list that no longer scrolls could never bring it back.
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (scroll) {
+                if (scroll.metrics.axis == Axis.vertical &&
+                    scroll.metrics.maxScrollExtent <= 0) {
+                  tuck(false);
+                }
+                return false;
+              },
+              child: shell,
+            ),
+          ),
+        ),
       ),
       bottomNavigationBar: PillNavBar(
         items: _navItems,
@@ -125,17 +164,17 @@ class _TabShell extends StatelessWidget {
 
 /// The tabs, kept alive as in an IndexedStack. Changing tab slides the old page
 /// out and the new one in from the side it lies on (SPEC 5.15, reference 27).
-class _SlidingTabs extends StatefulWidget {
+class _SlidingTabs extends ConsumerStatefulWidget {
   const _SlidingTabs({required this.index, required this.children});
 
   final int index;
   final List<Widget> children;
 
   @override
-  State<_SlidingTabs> createState() => _SlidingTabsState();
+  ConsumerState<_SlidingTabs> createState() => _SlidingTabsState();
 }
 
-class _SlidingTabsState extends State<_SlidingTabs>
+class _SlidingTabsState extends ConsumerState<_SlidingTabs>
     with SingleTickerProviderStateMixin {
   late final _slide = AnimationController(
     vsync: this,
@@ -168,6 +207,10 @@ class _SlidingTabsState extends State<_SlidingTabs>
     if (widget.index == old.index) return;
     _from = old.index;
     _entries[widget.index]++;
+    // Every tab opens with its + button; a provider cannot change mid-build.
+    Future.microtask(() {
+      if (mounted) ref.read(fabTuckedProvider.notifier).state = false;
+    });
     if (context.reduceMotion) {
       _slide.value = 1;
     } else {

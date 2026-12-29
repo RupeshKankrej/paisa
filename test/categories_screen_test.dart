@@ -114,7 +114,7 @@ void main() {
   ) async {
     await add('Lunch', 100, food);
     await add('Dinner', 200, food);
-    await db.setBudget(food, null, 500);
+    await db.setBudget(1, food, null, 500);
     await pump(tester, const ManageCategoriesScreen());
 
     await tester.tap(find.text('Food'));
@@ -257,7 +257,7 @@ void main() {
       reason: 'hero follows the filter',
     );
     final saved = await db.select(db.settings).get();
-    expect(saved.single.value, '$food');
+    expect(saved.singleWhere((s) => s.key == 'category_filter').value, '$food');
   });
 
   testWidgets('the Summary pencil filters the donut, not the salary line', (
@@ -265,7 +265,7 @@ void main() {
   ) async {
     await add('Lunch', 10000, food);
     await add('Cab', 5000, transportation);
-    await db.setSalary(null, 12000);
+    await db.setSalary(1, null, 12000);
     await db.setCategoryFilter({transportation});
     await pump(tester, const Scaffold(body: CategoriesScreen()));
 

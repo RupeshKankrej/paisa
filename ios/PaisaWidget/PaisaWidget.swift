@@ -18,6 +18,8 @@ struct Summary: Decodable {
   let spentPaise: Int
   let salaryPaise: Int?
   let remainingPaise: Int?
+  /// Net, negative when more went out. Missing from a file an older app wrote.
+  var transfersPaise: Int? = nil
   let topCategories: [TopCategory]
   let dailySpentPaise: [Int]
   let quickCategories: [QuickCategory]
@@ -278,10 +280,21 @@ struct Figures: View {
 
   private var over: Bool { (summary.remainingPaise ?? 0) < 0 }
 
+  /// Says why spent and remaining do not add up to the salary. It shares the
+  /// month's line, as the small widget has no room for another.
+  private var heading: String {
+    let month = monthLabel(summary.month)
+    guard let net = summary.transfersPaise, net != 0, summary.salaryPaise != nil else {
+      return month
+    }
+    return "\(month) · \(moneyShort(abs(net))) moved \(net < 0 ? "out" : "in")"
+  }
+
   var body: some View {
     Tile {
       VStack(alignment: .leading, spacing: 3) {
-        Text(monthLabel(summary.month)).font(.caption2).foregroundStyle(.secondary)
+        Text(heading).font(.caption2).foregroundStyle(.secondary)
+          .minimumScaleFactor(0.6).lineLimit(1)
         Spacer(minLength: 0)
         Text("Spent").font(.caption).foregroundStyle(.secondary)
         Text(moneyShort(summary.spentPaise))

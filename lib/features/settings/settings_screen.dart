@@ -7,9 +7,11 @@ import '../../app/shell_widgets.dart';
 import '../../core/money.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
+import '../../data/price_updates.dart';
 import '../../data/providers.dart';
 import '../../domain/models.dart';
 import '../budgets/manage_categories_screen.dart';
+import '../investments/prices_screen.dart';
 import 'data_section.dart';
 import '../../app/glass.dart';
 
@@ -49,11 +51,12 @@ class SettingsScreen extends ConsumerWidget {
   Future<void> _editSalary(
     BuildContext context,
     WidgetRef ref,
+    Account account,
     int? salary,
   ) async {
     final result = await showAmountDialog(
       context,
-      title: 'Monthly salary',
+      title: 'Salary for ${account.name}',
       fields: [
         (
           label: 'Default',
@@ -63,7 +66,9 @@ class SettingsScreen extends ConsumerWidget {
       ],
     );
     if (result != null) {
-      await ref.read(databaseProvider).setSalary(null, result.single);
+      await ref
+          .read(databaseProvider)
+          .setSalary(account.id, null, result.single);
     }
   }
 
@@ -101,6 +106,7 @@ class SettingsScreen extends ConsumerWidget {
     final imported = ref.watch(importedCountProvider).value ?? 0;
     final failed = ref.watch(failedMessagesProvider).value ?? const [];
     final salary = ref.watch(salaryAmountsProvider).value?[null];
+    final account = ref.watch(currentAccountProvider);
     final salaryDay = ref.watch(salaryDayProvider).value;
     final mode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
     final data = DataActions(context, ref);
@@ -118,12 +124,22 @@ class SettingsScreen extends ConsumerWidget {
                 value: _appearanceLabels[mode]!,
                 onTap: () => _pickAppearance(context, ref, mode),
               ),
-              _Row(
-                icon: Icons.payments_outlined,
-                title: 'Salary',
-                value: salary == null ? 'Not set' : Money.format(salary),
-                onTap: () => _editSalary(context, ref, salary),
-              ),
+              // Of the account the tabs show; a savings account has none.
+              if (account != null && account.kind == AccountKind.salary)
+                _Row(
+                  icon: Icons.payments_outlined,
+                  title: (ref.watch(accountsProvider).value?.length ?? 0) > 1
+                      ? 'Salary, ${account.name}'
+                      : 'Salary',
+                  value: salary == null ? 'Not set' : Money.format(salary),
+                  onTap: () => _editSalary(context, ref, account, salary),
+                )
+              else if (account != null)
+                _Row(
+                  icon: Icons.payments_outlined,
+                  title: 'Salary',
+                  value: 'None for ${account.name}',
+                ),
               SwitchListTile(
                 secondary: const _IconTile(Icons.calendar_month_outlined),
                 title: const Text('Salary day to salary day'),
@@ -153,6 +169,21 @@ class SettingsScreen extends ConsumerWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => const ManageCategoriesScreen(),
                   ),
+                ),
+              ),
+            ],
+          ),
+          const _SectionTitle('Investments'),
+          GroupedCard(
+            children: [
+              _Row(
+                icon: Icons.sell_outlined,
+                title: 'Automatic prices',
+                value: ref.watch(autoPricesProvider).value ?? false
+                    ? 'On'
+                    : 'Off',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const PricesScreen()),
                 ),
               ),
             ],
@@ -322,14 +353,17 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = this.value;
+    // Beside it, a value squeezes a large title into a column of letters.
+    final below = value != null && largeText(context);
     return ListTile(
       leading: _IconTile(icon),
       title: Text(title),
+      subtitle: below ? Text(value) : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 4,
         children: [
-          if (value != null)
+          if (value != null && !below)
             Text(value, style: Theme.of(context).textTheme.bodySmall),
           if (onTap != null)
             Icon(Icons.chevron_right, color: context.palette.textSecondary),

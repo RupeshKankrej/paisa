@@ -10,10 +10,14 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../../domain/quanto_csv.dart';
 
-/// Every transaction, in the Quanto columns.
+/// Every transaction, in the Quanto columns. Transfers and investments are left
+/// out: the format has only Expense and Income, and they are neither (SPEC 5.10).
 Future<String> exportCsv(AppDatabase db) async {
   final names = {
     for (final c in await db.select(db.categories).get()) c.id: c.name,
+  };
+  final accounts = {
+    for (final a in await db.select(db.accounts).get()) a.id: a.name,
   };
   final rows = await db.select(db.transactions).get();
   return quantoCsv([
@@ -24,7 +28,7 @@ Future<String> exportCsv(AppDatabase db) async {
         type: r.type,
         category: names[r.categoryId] ?? '',
         name: r.counterparty ?? '',
-        account: r.accountLast4 ?? '',
+        account: accounts[r.accountId] ?? '',
       ),
   ]);
 }
@@ -42,10 +46,16 @@ Future<String> exportJson(AppDatabase db, DateTime now) async {
     'schema_version': db.schemaVersion,
     'exported_at': now.toUtc().toIso8601String(),
     'categories': json(await db.select(db.categories).get()),
+    'accounts': json(await db.select(db.accounts).get()),
     'budgets': json(await db.select(db.budgets).get()),
     'salary': json(await db.select(db.salary).get()),
     'tracked_senders': json(await db.select(db.trackedSenders).get()),
     'transactions': json(await db.select(db.transactions).get()),
+    'balance_points': json(await db.select(db.balancePoints).get()),
+    'transfers': json(await db.select(db.transfers).get()),
+    'holdings': json(await db.select(db.holdings).get()),
+    'trades': json(await db.select(db.trades).get()),
+    'holding_prices': json(await db.select(db.holdingPrices).get()),
   });
 }
 
@@ -58,7 +68,11 @@ typedef ImportPlan = ({
 });
 
 Future<ImportPlan> planImport(AppDatabase db, QuantoParse parsed) async {
-  final existing = await db.select(db.transactions).get();
+  final existing = [
+    ...await db.select(db.transactions).get(),
+    // Still in Paisa, so an older export must not bring them back as spending.
+    ...await db.heldRows(),
+  ];
   final newRows = rowsNotIn(parsed.rows, [
     for (final t in existing)
       quantoKey(t.occurredAt, t.amountPaise, t.type, t.counterparty),
@@ -88,6 +102,7 @@ Future<void> applyImport(
   List<QuantoRow> rows,
 ) => db.transaction(() async {
   final ids = <String, int>{};
+  final accounts = await db.select(db.accounts).get();
   var nextColor = 0;
   for (final r in rows) {
     int? categoryId;
@@ -110,6 +125,10 @@ Future<void> applyImport(
         counterparty: Value(r.name.isEmpty ? null : r.name),
         source: TransactionSource.manual,
         categoryId: Value(categoryId),
+        // By name; any other goes to the default account (SPEC 5.20).
+        accountId: Value.absentIfNull(
+          accounts.where((a) => nameTaken([a.name], r.account)).firstOrNull?.id,
+        ),
       ),
     );
   }

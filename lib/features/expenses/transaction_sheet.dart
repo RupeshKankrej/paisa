@@ -15,12 +15,17 @@ import '../../data/providers.dart';
 import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
+import '../investments/holding_entry_sheet.dart';
+import '../settings/account_picker.dart';
+import '../transfers/transfer_sheet.dart';
 import '../../app/glass.dart';
+import '../../app/shell_widgets.dart';
 
 typedef SavedTransaction = ({
   DateTime occurredAt,
   TransactionType type,
   int? categoryId,
+  int? accountId,
 });
 
 /// Add when [existing] is null, otherwise edit (SPEC 5.3, 5.4). Returns what
@@ -31,12 +36,18 @@ Future<SavedTransaction?> showTransactionSheet(
   VoidCallback? onDelete,
   TransactionType? startType,
   int? startCategory,
+  int? startAccount,
 }) => showAppSheet<SavedTransaction>(
   context,
   useSafeArea: true,
   color: context.palette.bg, // so the keys and chips stand out on it
-  builder: (_) =>
-      _TransactionSheet(existing, onDelete, startType, startCategory),
+  builder: (_) => _TransactionSheet(
+    existing,
+    onDelete,
+    startType,
+    startCategory,
+    startAccount,
+  ),
 );
 
 /// Opens the sheet unless one is already up, then shows the saved row, which may
@@ -48,6 +59,7 @@ Future<void> openTransactionSheet(
   VoidCallback? onDelete,
   TransactionType? startType,
   int? startCategory,
+  int? startAccount,
 ]) async {
   final open = ref.read(transactionSheetOpenProvider.notifier);
   if (open.state) return;
@@ -58,6 +70,7 @@ Future<void> openTransactionSheet(
     onDelete: onDelete,
     startType: startType,
     startCategory: startCategory,
+    startAccount: startAccount,
   ).whenComplete(() => open.state = false);
   if (saved == null || !context.mounted) return;
   ref.read(pickedMonthProvider.notifier).state = Period.containing(
@@ -73,6 +86,10 @@ Future<void> openTransactionSheet(
   )) {
     await ref.read(databaseProvider).setCategoryFilter(null);
   }
+  final account = saved.accountId;
+  if (account != null && account != ref.read(currentAccountProvider)?.id) {
+    await ref.read(databaseProvider).setCurrentAccount(account);
+  }
 }
 
 class _TransactionSheet extends ConsumerStatefulWidget {
@@ -81,12 +98,14 @@ class _TransactionSheet extends ConsumerStatefulWidget {
     this.onDelete,
     this.startType,
     this.startCategory,
+    this.startAccount,
   );
 
   final TransactionRow? existing;
   final VoidCallback? onDelete;
   final TransactionType? startType;
   final int? startCategory;
+  final int? startAccount;
 
   @override
   ConsumerState<_TransactionSheet> createState() => _TransactionSheetState();
@@ -120,6 +139,8 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   late String _amount;
   late TransactionType _type;
   late int? _categoryId;
+  // Null until one is picked, which means the current one for a new row.
+  late int? _accountId;
   // Shown first in the strip. Not moved by a tap on the strip, so rows don't jump.
   late int? _stripFirst;
   // Holds the time of day too: kept on edit, and "now" for a new row.
@@ -146,6 +167,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     _morph.value = 0;
     _type = existing?.type ?? widget.startType ?? TransactionType.debit;
     _categoryId = _stripFirst = existing?.categoryId ?? widget.startCategory;
+    _accountId = existing?.accountId ?? widget.startAccount;
     _date = existing?.occurredAt ?? DateTime.now();
     _error = null;
   }
@@ -256,9 +278,65 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     if (_strip.hasClients) _strip.jumpTo(0);
   }
 
+  Future<void> _pickAccount(List<Account> accounts, int? selected) async {
+    final picked = await showAccountPicker(
+      context,
+      accounts: accounts,
+      selected: selected,
+    );
+    if (picked != null && mounted) setState(() => _accountId = picked);
+  }
+
   void _delete() {
     Navigator.of(context).pop();
     widget.onDelete!();
+  }
+
+  /// A bank message can be money that was moved or invested, not spent.
+  Future<void> _mark({required bool canTransfer}) async {
+    final mark = !canTransfer
+        ? showMarkInvestmentSheet
+        : await showAppSheet<
+            Future<bool> Function(BuildContext, TransactionRow)
+          >(
+            context,
+            useSafeArea: true,
+            builder: (sheet) => SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  children: [
+                    for (final (icon, label, detail, action) in [
+                      (
+                        Icons.sync_alt,
+                        'Mark as transfer',
+                        'Between two of your accounts',
+                        showMarkTransferSheet,
+                      ),
+                      (
+                        Icons.show_chart,
+                        'Mark as investment',
+                        'A stock or fund you bought or sold',
+                        showMarkInvestmentSheet,
+                      ),
+                    ])
+                      ListTile(
+                        leading: Icon(icon),
+                        title: Text(label),
+                        subtitle: Text(
+                          detail,
+                          style: Theme.of(sheet).textTheme.bodySmall,
+                        ),
+                        onTap: () => Navigator.of(sheet).pop(action),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+    if (mark == null || !mounted) return;
+    final marked = await mark(context, widget.existing!);
+    if (marked && mounted) Navigator.of(context).pop();
   }
 
   Future<void> _save() async {
@@ -272,6 +350,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       return;
     }
     final db = ref.read(databaseProvider);
+    final accountId = _accountId ?? ref.read(currentAccountProvider)?.id;
     final row = TransactionsCompanion(
       type: Value(_type),
       amountPaise: Value(paise),
@@ -281,6 +360,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       ),
       categoryId: Value(_categoryId),
       note: Value(_note.text.trim().isEmpty ? null : _note.text.trim()),
+      accountId: Value.absentIfNull(accountId),
     );
     final existing = widget.existing;
     if (existing == null) {
@@ -291,8 +371,12 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       await db.updateTransaction(existing.id, row);
     }
     if (mounted) {
-      Navigator.of(context)
-          .pop((occurredAt: _date, type: _type, categoryId: _categoryId));
+      Navigator.of(context).pop((
+        occurredAt: _date,
+        type: _type,
+        categoryId: _categoryId,
+        accountId: accountId,
+      ));
     }
   }
 
@@ -303,6 +387,17 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         ? existing?.rawText
         : null;
     final last4 = existing?.accountLast4;
+    final accountId = _accountId ?? ref.watch(currentAccountProvider)?.id;
+    final accounts = [
+      for (final a in ref.watch(accountsProvider).value ?? const <Account>[])
+        if (!a.isArchived || a.id == accountId) a,
+    ];
+    final account = accounts.where((a) => a.id == accountId).firstOrNull;
+    final canMark = existing?.rawText != null; // only a bank message
+    // With another account for the money to be in.
+    final canTransfer =
+        canMark &&
+        accounts.any((a) => a.id != existing!.accountId && !a.isArchived);
     final date = Period.shortDate(_date);
     final hero = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -313,7 +408,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
           Text(
             error,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.debit),
+            style: TextStyle(color: context.palette.debit),
           ),
         if (_showRawText && rawText != null)
           SelectableText(
@@ -357,7 +452,21 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
             ]),
             _withRecents(_Field.note, t(_Field.note), [
               _morphRow(_Field.name, t(_Field.name), [
-                if (last4 != null)
+                if (accounts.length > 1)
+                  ActionChip(
+                    avatar: const Icon(Icons.account_balance, size: 18),
+                    label: ConstrainedBox(
+                      // Leaves Name its share of the row on a small iPhone.
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: Text(
+                        account?.name ?? 'Account',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    onPressed: () => _pickAccount(accounts, accountId),
+                  )
+                else if (last4 != null)
                   Chip(
                     avatar: const Icon(Icons.account_balance, size: 18),
                     label: Text('A/c $last4'),
@@ -369,9 +478,10 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         );
       },
     );
-    final keypad = ExcludeSemantics(
+    Widget keypad({bool compact = false}) => ExcludeSemantics(
       excluding: _editing != null,
       child: AmountKeypad(
+        compact: compact,
         onKey: (key) => _setAmount(Money.keypadPress(_amount, key)),
         onSubmit: _save,
       ),
@@ -382,12 +492,6 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       0.0,
       MediaQuery.viewInsetsOf(context).bottom -
           math.max(MediaQuery.viewPaddingOf(context).bottom, 16),
-    );
-    final block = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [chips, _categoryStrip()],
     );
     return FractionallySizedBox(
       heightFactor: 0.97, // leaves a sliver of scrim to tap away on
@@ -410,7 +514,29 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                   spacing: 8,
                   children: [
                     _RoundIcon(Icons.refresh, 'Reset', () => setState(_load)),
-                    const Spacer(),
+                    Expanded(
+                      child: Center(
+                        child: canMark
+                            ? TextButton.icon(
+                                icon: Icon(
+                                  canTransfer
+                                      ? Icons.sync_alt
+                                      : Icons.show_chart,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  canTransfer
+                                      ? 'Mark as…'
+                                      : 'Mark as investment',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onPressed: () =>
+                                    _mark(canTransfer: canTransfer),
+                              )
+                            : null,
+                      ),
+                    ),
                     if (widget.onDelete != null)
                       _RoundIcon(Icons.delete_outline, 'Delete', _delete),
                   ],
@@ -419,10 +545,11 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, box) {
-                    // shortcut: an iPhone SE or landscape cannot fit the fixed
-                    // layout, so it keeps the older scrolling one; revisit if
-                    // small screens matter.
-                    if (box.maxHeight < _minStackHeight) {
+                    // An iPhone SE, landscape or large text cannot fit the fixed
+                    // layout, so the amount and chips scroll; the category
+                    // strip stays in view, as a category is required.
+                    final small = box.maxHeight < _minStackHeight;
+                    if (small || largeText(context)) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: 8,
@@ -432,18 +559,22 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 spacing: 8,
-                                children: [hero, block],
+                                children: [hero, chips],
                               ),
                             ),
                           ),
+                          _categoryStrip(),
                           Padding(
                             padding: EdgeInsets.only(
                               bottom: math.max(
                                 0,
-                                keyboard - AmountKeypad.height,
+                                keyboard -
+                                    (small
+                                        ? AmountKeypad.compactHeight
+                                        : AmountKeypad.height),
                               ),
                             ),
-                            child: keypad,
+                            child: keypad(compact: small),
                           ),
                         ],
                       );
@@ -460,12 +591,22 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                           right: 0,
                           child: hero,
                         ),
-                        Positioned(left: 0, right: 0, bottom: 0, child: keypad),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: keypad(),
+                        ),
                         Positioned(
                           left: 0,
                           right: 0,
                           bottom: AmountKeypad.height + 8,
-                          child: block,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 8,
+                            children: [chips, _categoryStrip()],
+                          ),
                         ),
                       ],
                     );
@@ -483,7 +624,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   /// keyboard up on an iPhone 15.
   static const _heroTop = 40.0;
 
-  /// Below this the fixed layout would overlap; see the shortcut above.
+  /// Below this the fixed layout would overlap.
   static const _minStackHeight = 560.0;
 
   /// Chips in a row; while [field] opens, its recent values fade in over them.
@@ -517,6 +658,9 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                               recentTextsProvider((
                                 type: _type,
                                 notes: field == _Field.note,
+                                accountId:
+                                    _accountId ??
+                                    ref.watch(currentAccountProvider)?.id,
                               )),
                             )
                             .value ??

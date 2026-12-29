@@ -9,6 +9,7 @@ import '../../domain/models.dart';
 import 'category_edit_sheet.dart';
 import 'manage_categories_screen.dart';
 import '../../app/glass.dart';
+import '../../app/shell_widgets.dart';
 import '../../core/theme/motion.dart';
 
 /// Icon tile: an emoji on surface with a border in the category's colour, or a
@@ -42,27 +43,38 @@ class CategoryAvatar extends StatelessWidget {
               ),
       );
     }
-    return Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(AppRadii.round),
-        border: Border.all(
-          color: category == null ? Colors.grey : Color(category.color),
-          width: 2,
-        ),
-      ),
-      child: category == null
-          ? const Icon(Icons.help_outline, color: Colors.grey)
-          : Text(
-              category.emoji,
-              style: const TextStyle(fontSize: 20),
-              semanticsLabel: '',
-            ),
-    );
+    return RingAvatar(category?.emoji, category?.color);
   }
+}
+
+/// An emoji in a ring of its colour, or a grey placeholder.
+class RingAvatar extends StatelessWidget {
+  const RingAvatar(this.emoji, this.color, {super.key});
+
+  final String? emoji;
+  final int? color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 44,
+    height: 44,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: context.palette.surface,
+      borderRadius: BorderRadius.circular(AppRadii.round),
+      border: Border.all(
+        color: color == null ? Colors.grey : Color(color!),
+        width: 2,
+      ),
+    ),
+    child: emoji == null
+        ? const Icon(Icons.help_outline, color: Colors.grey)
+        : Text(
+            emoji!,
+            style: const TextStyle(fontSize: 20),
+            semanticsLabel: '',
+          ),
+  );
 }
 
 /// The Expense/Income control. Takes the width its parent gives it.
@@ -100,10 +112,12 @@ class CategoryTypeSegment extends StatelessWidget {
                 child: InkWell(
                   onTap: () => onChanged(type),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
+                      maxLines: 1,
+                      textScaler: chartTextScaler(context),
                       style: TextStyle(
                         color: type == value
                             ? context.palette.textPrimary
@@ -221,7 +235,8 @@ class _CategoryGridSheetState extends ConsumerState<_CategoryGridSheet> {
             Flexible(
               child: GridView.count(
                 shrinkWrap: true,
-                crossAxisCount: 4,
+                // Fewer, bigger tiles, or large names are cut off.
+                crossAxisCount: largeText(context) ? 3 : 4,
                 mainAxisSpacing: 8,
                 crossAxisSpacing: 8,
                 childAspectRatio: 0.85,

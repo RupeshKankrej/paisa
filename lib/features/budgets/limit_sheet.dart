@@ -8,6 +8,7 @@ import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/providers.dart';
 import '../../domain/budget.dart';
+import '../../domain/models.dart';
 import '../../app/glass.dart';
 
 import 'package:flutter/services.dart';
@@ -26,8 +27,10 @@ Future<void> editCategoryLimit(
     month,
   );
   final db = ref.read(databaseProvider);
+  final account = ref.read(currentAccountProvider)!;
   final edit = await showLimitKeypad(
     context,
+    account: account,
     category: category,
     month: month,
     salary: resolveAmount(
@@ -39,20 +42,21 @@ Future<void> editCategoryLimit(
     ),
     amounts: budgets[category.id] ?? const {},
   );
-  if (edit != null) await saveLimit(db, category.id, month, edit);
+  if (edit != null) await saveLimit(db, account.id, category.id, month, edit);
 }
 
 Future<void> saveLimit(
   AppDatabase db,
+  int account,
   int categoryId,
   String month,
   LimitEdit edit,
 ) => db.transaction(() async {
   if (edit.everyMonth) {
-    await db.setBudget(categoryId, null, edit.paise);
-    await db.setBudget(categoryId, month, null);
+    await db.setBudget(account, categoryId, null, edit.paise);
+    await db.setBudget(account, categoryId, month, null);
   } else {
-    await db.setBudget(categoryId, month, edit.paise);
+    await db.setBudget(account, categoryId, month, edit.paise);
   }
 });
 
@@ -60,6 +64,7 @@ Future<void> saveLimit(
 /// it, or null on back. [initial] is an edit not yet saved, from Allocate.
 Future<LimitEdit?> showLimitKeypad(
   BuildContext context, {
+  required Account account,
   required Category category,
   required String month,
   required int? salary,
@@ -71,6 +76,7 @@ Future<LimitEdit?> showLimitKeypad(
   useSafeArea: true,
   color: context.palette.bg,
   builder: (_) => _LimitSheet(
+    account: account,
     category: category,
     month: month,
     salary: salary,
@@ -82,6 +88,7 @@ Future<LimitEdit?> showLimitKeypad(
 
 class _LimitSheet extends StatefulWidget {
   const _LimitSheet({
+    required this.account,
     required this.category,
     required this.month,
     required this.salary,
@@ -90,6 +97,7 @@ class _LimitSheet extends StatefulWidget {
     required this.initial,
   });
 
+  final Account account;
   final Category category;
   final String month;
   final int? salary;
@@ -160,13 +168,15 @@ class _LimitSheetState extends State<_LimitSheet> {
                           ),
                         ),
                         Text(
-                          left == null
+                          widget.account.kind == AccountKind.savings
+                              ? widget.account.name
+                              : left == null
                               ? 'No salary set'
                               : '${Money.format(left)} budget left',
                           key: const Key('budget-left'),
                           textAlign: TextAlign.center,
                           style: left != null && left < 0
-                              ? caption?.copyWith(color: AppColors.debit)
+                              ? caption?.copyWith(color: context.palette.debit)
                               : caption,
                         ),
                       ],

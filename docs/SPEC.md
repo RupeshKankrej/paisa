@@ -4,7 +4,7 @@ Oct 30, 2026 · @Rupesh
 
 ## 1. Overview
 
-A personal expense tracker for iPhone (Android later) that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend in v1.
+A personal expense tracker for iPhone (Android later) that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend in v1. It goes online for one thing only, and only once turned on: mutual fund prices (5.23).
 
 **Done means:** the app runs on Rupesh's iPhone 15 from a TestFlight or direct Xcode install, ingests HDFC debit/credit SMS automatically via a Shortcuts automation, supports manual expenses, budgets, all dashboards listed below, and has a home-screen widget.
 
@@ -91,12 +91,18 @@ paisa/
 | --- | --- | --- |
 | `tracked_senders` | id, label, match\_pattern, bank | Which messages to parse, e.g. `HDFC Bank` or sender `HDFCBK` |
 | `categories` | id, name, color, icon, sort\_order, is\_archived | Seeded with defaults (Food, Travel, Rent, Bills, Shopping, Health, Entertainment, Other); user can add/rename |
-| `budgets` | id, category\_id, month (nullable), amount\_paise | `month = NULL` is the default limit; a row with a month overrides it for that month |
-| `salary` | id, month (nullable), amount\_paise | Same override pattern as budgets |
-| `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
+| `budgets` | id, account\_id, category\_id, month (nullable), amount\_paise | `month = NULL` is the default limit; a row with a month overrides it for that month. Each account has its own (5.20) |
+| `salary` | id, account\_id, month (nullable), amount\_paise | Same override pattern as budgets. Salary accounts only |
+| `accounts` | id, name, kind (salary/savings), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived | Phase 15 (5.20). The default account's id is the `default_account` setting, the one the tabs show `current_account` |
+| `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
+| `balance_points` | id, account\_id, at, amount\_paise | Phase 16 (5.21). What an account held at a moment; balances are computed from these, never stored |
+| `transfers` | id, from\_account, to\_account, amount\_paise, occurred\_at, note, from\_message, to\_message | Phase 16 (5.21). Never in `transactions`, so no total picks them up. The two message columns hold the transaction rows a transfer was marked from, as JSON, to put them back |
+| `holdings` | id, name, kind (fund/stock), code (nullable), code\_name (nullable) | Phase 17 (5.22). Units, cost and value are computed, never stored. `code_name` is the fund's name at AMFI as picked by the user (5.23); while it is null the code is only a typed note |
+| `trades` | id, holding\_id, type (opening/buy/sell), units\_e4, amount\_paise, occurred\_at, account\_id (nullable), message | Phase 17 (5.22). Never in `transactions`. `account_id` is the account that paid or was paid; `message` holds the transaction row it was marked from, as JSON |
+| `holding_prices` | id, holding\_id, at, price\_e4, fetched\_code (nullable) | Phase 17 (5.22). Every price, with its date. `fetched_code` is the fund code it was fetched for (5.23), null for a typed one |
 | `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed) | Dedup store: fingerprint = SHA-256 of normalised raw text; also keeps `ref_no` when present |
 
-`month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise. A credit from the tracked account is **income**; a debit is an **expense**. Transfers between own accounts are out of scope for v1 (user can delete them).
+`month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise; units and unit prices are integers in ten-thousandths (`_e4`). A credit from the tracked account is **income**; a debit is an **expense**. A transfer between own accounts is neither (5.21), nor is buying or selling an investment (5.22).
 
 ### 3.3 Shared files in the App Group
 
@@ -104,7 +110,7 @@ paisa/
 | --- | --- | --- | --- |
 | `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense |
 | `categories.json` | Flutter app | `AddExpenseIntent` | `[{"id": 3, "name": "Food", "emoji": "🍔", "type": "expense"}, …]` in the user's sort order, archived ones left out; rewritten whenever categories change and on every launch |
-| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}` |
+| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "transfers_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account. Remaining counts transfers (5.21) and investments bought or sold with the account (5.22); `transfers_paise` is the net of both, negative when more went out. What investments are worth is never in it |
 
 The SQLite file itself stays private to the app in v1; the widget never opens the database.
 
@@ -128,6 +134,11 @@ Build in this order. Phase 0 is a spike that de-risks the only part we cannot co
 | 11. Motion + Liquid Glass | Animation pass (5.15): sheet, tab and month transitions, count-up numbers, haptics, hero chart swipe; Liquid Glass treatment on bottom nav, FAB, chips, sheets and the widget on iOS 26+, flat fallback below; Reduce Motion / Reduce Transparency honoured; frame-time budget checked with DevTools | No dropped frames scrolling Activity with 500 transactions on the iPhone 15; glass surfaces visibly refract content behind them on iOS 26; widget matches the app's glass look |
 | 12. Polish + release | Share Extension, monthly Excel export (5.10) plus CSV/JSON, backup/restore of the SQLite file, app icon, TestFlight build | Installed from TestFlight; export produces a file openable in Numbers/Excel |
 | 13. Name/note + Quick add | SMS party goes into `note`, not the name; row title = name, else note (5.18); one-time migration of existing SMS rows; Name and Note as chips that expand in place into a field with a recent-values row above (5.18); `AddExpenseIntent` App Intent and App Shortcut, run from Shortcuts or Back Tap, with type, amount, category and name prompts and a result card (5.19); `categories.json` in the App Group | A new HDFC SMS lands with an empty name and the party in the note, and the row shows the note; typing a name shows the name instead; old SMS rows the user never renamed are migrated, renamed ones are left alone; tapping the Name chip expands it in place with recent names above it, picking one fills and collapses it, and the chip shows the text afterwards; a Back Tap double-tap on the lock screen adds an expense or an income without unlocking or opening the app, and it appears in Activity on the next launch with the chosen category of the right type |
+| 14. Polish | A review of every screen and ten agreed fixes, no redesign (see PROGRESS) | Every screen re-rendered in light and dark, small and large iPhone, large text, with no overflow; existing tests pass |
+| 15. Accounts | Several accounts of kind salary or savings (5.20): `accounts` table and `transactions.account_id` with a migration, the Accounts tab's list with add, edit, archive and reorder, an account chip in the add/edit sheet, one current account that Activity, Summary, Budget and Analytics show, salary and limits per account, bank messages routed by last 4 digits, account names in the exports | After the upgrade every existing row is in one salary account and every total on every tab is unchanged; a second account can be added and used, and nothing of one account shows in another; a message with its last 4 digits lands in it; an old backup still restores |
+| 16. Balances | Running balances for savings, Set balance, transfers and the combined total (5.21); templates for the bank messages that fail today | A savings balance worked by hand over two months matches and does not reset; a transfer changes both accounts and no spending or income figure |
+| 17. Investments | Stocks and mutual funds with prices typed in (5.22), counted in the combined total | Units, invested amount, value and gain match a hand-worked example |
+| 18. Automatic prices | Daily mutual fund prices, and stock prices if a reliable free source exists (5.23) | Works offline with the last known prices and their date; nothing but fund or stock codes leaves the phone. Built for funds, and not even codes leave it; no source for stocks may be used (5.23) |
 
 ### 4.1 Working agreement for Claude Code
 
@@ -151,10 +162,13 @@ Build in this order. Phase 0 is a spike that de-risks the only part we cannot co
 | --- | --- | --- |
 | HDFC UPI debit | `Sent Rs.(?<amount>[\d,]+\.?\d*)` · `From HDFC Bank A/C \*(?<last4>\d{4})` · `To (?<party>.+)` · `On (?<date>\d{2}/\d{2}/\d{2})` · `Ref (?<ref>\d+)` | `Sent Rs.120.00 From HDFC Bank A/C *4321 To SAMPLE ENTERPRISES On 30/10/26 Ref 600000000001` |
 | HDFC credit | `INR (?<amount>[\d,]+\.?\d*) deposited in HDFC Bank A/c XX(?<last4>\d{4}) on (?<date>\d{2}-[A-Z]{3}-\d{2}) for (?<party>.+?)\.Avl bal` | `Update! INR 1,23,456.00 deposited in HDFC Bank A/c XX4321 on 28-OCT-26 for NEFT Cr-BANK0000001-DEMO PAY PRIVATE LIMITED-SAMPLE PERSONS-BANKN00000000001.Avl bal INR 2,34,567.89.` |
+| HDFC UPI credit | `Rs.(?<amount>[\d,]+\.?\d*) credited to HDFC Bank A/c XX(?<last4>\d{4}) on (?<date>\d{2}-\d{2}-\d{2}) from VPA (?<party>.+?) \(UPI (?<ref>\d+)\)` | Invented values: `Credit Alert! Rs.2,500.50 credited to HDFC Bank A/c XX1111 on 31-10-26 from VPA sample.person@okbank (UPI 600000000123)` |
+
+A template may also name a `balance` group, the "Avl bal" some messages carry; 5.21 says what it is used for. A balance that is missing or unreadable never fails the message.
 
 Date formats to support: `DD/MM/YY`, `DD-MMM-YY`, `DD-MM-YY`. Two-digit years map to 20YY. Amount strips commas and converts to paise. For credits, `party` keeps the whole NEFT/IMPS descriptor; the row title shows the first 40 characters.
 
-**Dedup.** Fingerprint is the primary key. As a second guard, if a new transaction has the same `ref_no`, `amount_paise` and `occurred_at` date as an existing one, treat it as a duplicate. Manual expenses are never deduped. The last processed `received_at` is stored in settings so the inbox reader can also skip stale lines if the file is ever replayed.
+**Dedup.** Fingerprint is the primary key. As a second guard, if a new transaction has the same `ref_no`, `amount_paise`, `occurred_at` date, type, bank and account digits as an existing one, or as a message a transfer holds, treat it as a duplicate. Type and digits count because a transfer between two own accounts brings two messages with one ref, and both must be kept (Phase 16). Manual expenses are never deduped. The last processed `received_at` is stored in settings so the inbox reader can also skip stale lines if the file is ever replayed.
 
 **Other banks later.** Adding a bank = adding a template file in `domain/parser/templates/<bank>.dart` plus golden tests; no UI change.
 
@@ -162,7 +176,7 @@ Date formats to support: `DD/MM/YY`, `DD-MMM-YY`, `DD-MM-YY`. Two-digit years ma
 
 - Month selector in the app bar (dropdown; default current month; same component as Home).
 - List grouped by day, newest first. Each row, as in reference 01 (Rupesh, Phase 11): emoji on a soft rounded square (or a grey placeholder), title (5.18: the name, else the note), amount (debits plain, credits green with a plus, paise only when there are some). No time.
-- **Uncategorised rows are rendered at 50% opacity** with a "Tap to categorise" hint. They still count in all totals.
+- **Uncategorised rows are dimmed** with a "Tap to categorise" hint: the icon at 50% opacity, the text in `textSecondary` so it stays readable, income still green (Phase 14). They still count in all totals.
 - Tap or long-press any row, categorised or not → edit sheet (5.4), where its category is chosen from the strip or the category grid sheet (5.14).
 - **Swipe left** → red delete background → on release, delete with a 5-second undo snackbar. Deleting an SMS-sourced expense keeps its `ingest_log` fingerprint so it is not re-imported.
 - FAB at bottom-right with a plus icon → manual add sheet (5.3).
@@ -211,7 +225,7 @@ All charts use fl\_chart and the same month/date pickers. Empty states show a sh
 
 ### 5.9 Settings
 
-Tracked senders · Salary default · Categories (manage, reorder, archive) · Unparsed messages · Month boundary (5.11) · Export: Excel per month (5.10), CSV, JSON · Backup/restore · About. No login, no cloud sync in v1.
+Tracked senders · Salary default · Categories (manage, reorder, archive) · Unparsed messages · Month boundary (5.11) · Automatic prices (5.23) · Export: Excel per month (5.10), CSV, JSON · Backup/restore · About. No login, no cloud sync in v1.
 
 ### 5.10 Monthly Excel export
 
@@ -223,13 +237,15 @@ Workbook layout:
 | --- | --- |
 | `Expenses` | One row per debit: Date, Time, Counterparty, Category (or "Uncategorised"), Amount (₹, number format with Indian grouping), Source (SMS/Manual), Note, Ref no. Sorted by date. A bold total row at the bottom |
 | `Income` | Same columns for credits |
-| `Summary` | Salary for the month, total spent, remaining, then one row per category: Limit, Spent, Remaining, % used |
+| `Transfers` | Only when the month has any (5.21): Date, Time, From, To, Amount, Note. In neither of the sheets above |
+| `Investments` | Only with a holding (5.22): every holding as it is on the day of the export, whatever the month, with units, invested, price and its date, value, gain; then that month's purchases and sales. In none of the sheets above |
+| `Summary` | Salary for the month, total spent, transferred out and in and invested when there were any, remaining, then one row per category: Limit, Spent, Remaining, % used |
 
-File name: `Paisa_<YYYY-MM>.xlsx` (or `Paisa_<start>_<end>.xlsx` when the period is salary-day based, see 5.11). Amounts are written as numbers, not strings, so Excel can sum them. A "Export all months" option writes one workbook with a sheet per month.
+File name: `Paisa_<YYYY-MM>.xlsx` (or `Paisa_<start>_<end>.xlsx` when the period is salary-day based, see 5.11). Amounts are written as numbers, not strings, so Excel can sum them. A "Export all months" option writes one workbook with a sheet per month, and one Investments sheet with every purchase and sale.
 
-**CSV (Rupesh, Phase 12).** Export and import use the Quanto columns: Date (`DD/MM/YYYY`), Amount (thousands grouping, two decimals), Category, Name, Account, Type (`Expense`/`Income`). Import previews before writing, creates missing categories by type, saves rows as `source = manual`, and skips rows already present (same day, amount, type and name, counted, so identical rows in one file are kept and a repeat import adds nothing).
+**CSV (Rupesh, Phase 12).** Export and import use the Quanto columns: Date (`DD/MM/YYYY`), Amount (thousands grouping, two decimals), Category, Name, Account, Type (`Expense`/`Income`). Import previews before writing, creates missing categories by type, saves rows as `source = manual`, and skips rows already present (same day, amount, type and name, counted, so identical rows in one file are kept and a repeat import adds nothing). **Transfers are left out of the CSV** (Phase 16): the format has only Expense and Income, and writing them as either would turn them into spending or income in whatever reads the file, Paisa's own import included. Settings says so under the exports. Purchases and sales of investments are left out for the same reason (Phase 17). A row marked as a transfer or an investment still counts as present, so importing an older CSV does not bring it back as spending.
 
-**Export for AI (Rupesh, Phase 12).** A Markdown file to give to any AI assistant: instructions, definitions, per-period totals, per-category spend against limits, then every transaction. Raw SMS text, ref numbers and account numbers are left out.
+**Export for AI (Rupesh, Phase 12).** A Markdown file to give to any AI assistant: instructions, definitions, per-period totals, per-category spend against limits, then every transaction, then transfers between own accounts on their own, then investments on their own, with a note that no investment advice is asked for. Raw SMS text, ref numbers and account numbers are left out.
 
 ### 5.11 Month boundary: calendar or salary day
 
@@ -259,11 +275,13 @@ The target look is defined by twenty-six reference screenshots stored in `docs/d
 | `textPrimary` / `textSecondary` | `#FFFFFF` / `#8A949C` | Numbers and labels / captions, axis ticks |
 | `accent` | `#F2F2F2` | FAB and primary button (light button on dark) |
 | `income` / `expense` | `#4CC38A` / `#5AA9F5` | Analytics bars, pills |
+| `income` / `debit` text | dark `#4CC38A` / `#E8737A`; light `#1E7A4F` / `#BF3B45` | Income and over-budget text, at least 4.5:1 in both themes (Phase 14) |
+| `delete` | `#C64B46` | Red shapes: swipe-delete, destructive buttons, over-budget rings, bars and outlines |
 | Category colours | blue `#5AA9F5`, coral `#E8737A`, violet `#7B6CF6`, orange `#F2A65A`, amber `#F0C36A`, purple `#B36CF6`, pink `#F07AC8`, green `#4CC38A` | Category icon border, donut slices, calendar cells; seeded per category |
 | Radii | cards 20, chips and keys 16, FAB and icon tiles 999 |  |
 | Type | display 56/700 for hero amounts, 34/700 for donut centre, 17/500 body, 13/400 captions; system font (SF Pro on iOS, Roboto on Android) |  |
 
-**Shared components (Phase 7).** Floating pill bottom nav with five items (Activity, Summary, Budget, Analytics, Accounts; `Accounts` can stay a placeholder until multi-account exists); round light FAB bottom-right on every tab; horizontally scrolling filter chips (search icon chip first, then Expenses/Income, Monthly, All accounts, sort); day-grouped card list with the day total right-aligned in the group header; category icon tile = emoji on `surface` with a 2 px border in the category colour; month dropdown as a small caption with a chevron above a large number; round translucent settings button top-left.
+**Shared components (Phase 7).** Floating pill bottom nav with five items (Activity, Summary, Budget, Analytics, Accounts; `Accounts` can stay a placeholder until multi-account exists); round light FAB bottom-right on every tab, which slides away while a list scrolls down and returns on scrolling up, at the top and on a tab change (Phase 14); horizontally scrolling filter chips (search icon chip first, then Expenses/Income, Monthly, All accounts, sort); day-grouped card list with the day total right-aligned in the group header; category icon tile = emoji on `surface` with a 2 px border in the category colour; month dropdown as a small caption with a chevron above a large number; round translucent settings button top-left.
 
 **Per screen.**
 
@@ -381,6 +399,101 @@ On iOS 26+, steps 3–5 may become one interactive snippet (category chips and S
 
 **Saving.** The intent appends one `quick_add` line to `inbox.jsonl` (3.3) with `received_at` = now; it never opens SQLite. Because the intent runs while the phone is locked, `inbox.jsonl` and `categories.json` are written with file protection `completeUntilFirstUserAuthentication` (not the default `complete`), or the append fails on the lock screen; `widget_summary.json` the same, so the result card can read it. The line's `type` is `debit` or `credit` from step 1. The Flutter inbox reader inserts it on the next launch or resume as `source = manual` with that type, `occurred_at` = `received_at`, never deduped; a `category_id` that no longer exists, or one whose type does not match, saves uncategorised. As with SMS, the widget and totals catch up when the app next opens.
 
+### 5.20 Accounts (Phase 15)
+
+Agreed with Rupesh on 2026-12-29, with a sketch of the Accounts tab. Changed the same day, after trying the first build on the iPhone: accounts are fully separate, not one view with a filter.
+
+**Kinds.** A **salary** account works month to month, as the whole app did before accounts. A **savings** account keeps a running balance that never resets (5.21, Phase 16). The user can add any number of either.
+
+**Data.** `accounts`: id, name, kind (`salary`/`savings`), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived. `transactions` gains `account_id`. The default account's id is a setting. Names are unique, case-insensitive; so is a last4 within a bank.
+
+**Migration.** Creates one salary account, "Salary account", with the last4 most rows carry, makes it the default and puts every existing row in it. No total on any tab may change. Salary and category limits go to the default account, or to the first salary account if the default is a savings one. A backup from before is upgraded the same way when restored. (The first build, schema 6, had one shared salary and set of limits; schema 7 gives them an account.)
+
+**Which account a row gets.** The add sheet has an account chip, starting on the current account; it is hidden while there is only one. Saving to another account makes that one current, so the row stays in view. A bank message goes to the account with its last 4 digits, else to the default account. Quick add and the widget's add links use the default account. Adding an account whose last 4 digits are already on existing rows offers to move those rows to it.
+
+**One account at a time.** The app has one current account, remembered across launches and starting on the default. Activity, Summary, Budget and Analytics show only that account: rows, totals, charts, the calendar and its day sheet, the uncategorised count, and recent names and notes. No view on those tabs mixes accounts. With two or more accounts the top bar of each names the current one and switches it. The category list, month boundary, selected month and category filter are shared.
+
+**Salary and limits** belong to one account. Each salary account has its own salary, limits and "left this month"; Settings → Salary edits the current one's. A savings account has no salary: its Budget tab shows its balance (5.21), what was spent this month and its own optional limits, with no cap and no "left of" or "Over salary" line. The widget shows the default account.
+
+**Accounts tab.** The only place listing every account: emoji, name, kind and last 4 digits. A salary account shows what is left this month, or what was spent when no salary is set, and a savings account its balance (5.21). Tap to make it current, which is marked, and to open a savings account's entries; the pencil edits; hold and drag to reorder. An account with transactions or transfers can be archived, not deleted; the default account can be neither. An archived account can still be tapped to look at its rows.
+
+**Exports.** CSV, Excel and the AI report carry the account's name (never its digits in the AI report); JSON and backup carry the table. Excel's month Summary and the AI report keep each account's salary, limits and spending apart. CSV import matches accounts by name and puts unknown ones in the default account.
+
+### 5.21 Balances, transfers and the combined total (Phase 16)
+
+**Balance.** `balance_points`: account\_id, at, amount\_paise. A savings account's balance is its latest point plus credits, less debits, plus and less transfers after that point. It is always computed, never stored, so editing or deleting an old row corrects it, and no month or salary day resets it. Adding a savings account asks for today's balance, the first point; it can be left blank. **Set balance** adds another when the bank disagrees. An account with no point shows no figure and asks for one.
+
+**What a point holds.** Everything dated up to and including its moment, to the second. A row dated before the latest point, or at the same moment, is already in it and does not change the balance; it still counts in its month's spending. Rows after it count, also those dated ahead, as in the month totals. Rows before the first point show no balance.
+
+**Entries.** A tap on a savings account makes it current and opens its entries: balance today, Transfer and Set balance, then every row, transfer and balance point by day with the balance after each. Rows edit and swipe-delete with Undo as on Activity; so do balance points.
+
+**Transfers.** `transfers`: id, from\_account, to\_account, amount\_paise, occurred\_at, note, and the messages it was marked from. They are a table of their own, so no spending or income figure can pick them up; "Income left" on Analytics is income less expenses, so it does not move either. Added from the Accounts tab or a savings account's entries; edited, or deleted with Undo, from either account's list. A transfer out of a salary account lowers what is left this month on Budget, Summary, the Accounts tab and the widget, and one into it raises it. Budget and Summary show it on its own line ("₹20,000.00 transferred out"), and the small widget beside the month; otherwise the combined total would count that money twice. Each account shows only its own side (5.20), in Activity as a plain row, "To Savings account", which any filter hides.
+
+**Marking a message.** The edit sheet of a bank message has Mark as transfer, with two or more accounts (under "Mark as…", beside Mark as investment, since Phase 17). It asks for the other account and offers to join the matching row there: the same amount in the other direction within two days, with the same ref if both have one. That can be a message, a row typed in by hand, or a transfer already entered. The rows leave the transactions and are kept in the transfer, dated when the money left. If the other account's message arrives later, it joins by itself, as it would otherwise count the money twice. A message never joins a hand-typed transfer by itself. **Not a transfer**, in the transfer's sheet, puts the rows back as they were.
+
+**Combined total.** The Accounts tab opens with one total: each savings balance, what is left this month in the salary accounts, and investments (5.22). A line under it gives the parts, each named, what is left labelled "left this month", as it starts again with each period, as on Budget. Archived accounts, savings accounts with no balance and salary accounts with no salary are left out and named under the total. With nothing known the total is a dash, not zero. Below it, each account with its own figure.
+
+**Trust.** A balance is only right if every message is read. Phase 16 adds the UPI credit template and compares the newest "Avl bal" in a savings account's messages with the balance computed at that moment. When they differ, the account is marked "bank differs" and its entries offer the bank's figure as a new point at that message's moment. Nothing changes until the user taps it, and setting a balance later settles it. Only messages with the account's own digits are compared.
+
+### 5.22 Investments (Phase 17)
+
+Stocks and mutual funds, with units and prices typed in by the user. Paisa shows figures only: no advice, ratings or suggestions. Fund prices can also be fetched (5.23).
+
+**Data.** `holdings`, `trades` and `holding_prices` (3.2). Names are unique, case-insensitive. Units and prices have at most four decimals and eight digits before the point, kept as integers in ten-thousandths; money is integer paise. The maths is in `lib/domain/holdings.dart` and uses no doubles.
+
+**Starting simply.** Adding a holding asks for the name, the units held, what was paid for them in all and today's price, not each old purchase. That is its **starting units** entry; it touches no account. Units can be left blank, to start from the first purchase, and so can the price.
+
+**What the starting units hold.** Everything dated up to and including their moment, as a balance point does (5.21). A purchase or sale dated then or before is already in them: it still moves its account's money, but its units and cost are not added again, and its units may be left out. This is what keeps last month's SIP message from being counted twice in a fund entered today.
+
+**Rules.**
+- **Units held:** starting units, plus purchases, less sales, in order of date. At one moment purchases come before sales.
+- **Invested:** what the units still held cost, at **average cost**. A sale of `s` units out of `u` leaves `(u − s) / u` of the cost, whatever it was sold for. The cost is kept as an exact fraction through all entries and rounded to paise once, at the end, so many small sales lose nothing.
+- **Value:** units × latest price, rounded to paise once. The latest price is the one with the newest date.
+- **Gain or loss:** value less invested, for the units still held, in rupees and as a percentage of invested to two decimals. No percentage when nothing was paid. What past sales made is not in it.
+- Halves round away from zero.
+- **Refused, with the reason shown:** any entry, edit, delete or undo that would leave a sale of more units than were held on its date, or an entry after the starting units with no units.
+- A purchase can cost ₹0 (bonus shares) when no account paid.
+
+**Prices.** Each keeps its date, today unless another is picked, and stays in the history. Every value shows the date of its price; several together show it when it is one date, else the oldest. A holding with units and no price has no value: it shows a dash and "not counted" and is named under the total. It is never taken as zero or guessed from its cost.
+
+**Accounts.** A purchase can name the account that paid, and a sale the one it went into; neither has to. It then lowers or raises that savings balance, or that salary account's "left this month", exactly as a transfer does, and is never spending or income. Budget and Summary show it on the line for transfers ("₹5,000.00 invested"), as the figures would not add up without it. It is a neutral row in that account's Activity and entries, which any filter hides. An account with purchases or sales can be archived, not deleted.
+
+**Marking a message.** Mark as investment, on a bank message's edit sheet, turns the row into a purchase, or a sale for money that came in. It asks which holding and how many units; not for units when the starting units already have them. If the purchase was typed in already (the same amount within two days, with the same account or none), it offers to join that one. The row leaves the transactions and is kept in the trade, so the bank sending it again or an older CSV does not bring it back. **Not an investment** puts it back as it was. An unmarked message stays spending: nothing is marked by itself.
+
+**Where it shows.** Only on the Accounts tab: an Investments section under the accounts, with a row for mutual funds and one for stocks, each opening its list, and a page per holding with value, gain, units, invested, average cost and every entry, which can be edited, or swiped away with Undo. Deleting a holding also undoes what its entries did to accounts; it says so first, and has Undo. Gain and loss carry a plus or minus and are read out as "Gain" or "Loss", not told by colour alone. No value or gain is on any other tab or in the widget.
+
+### 5.23 Automatic prices (Phase 18)
+
+Mutual fund prices from AMFI, off until the user turns them on. Stock prices stay typed in. Rupesh agreed to this, and to nothing else going online, on 2026-12-29.
+
+**Sources, checked 2026-12-29 on their own pages.**
+
+| Source | Finding | Result |
+| --- | --- | --- |
+| AMFI, funds | Its [NAV Download page](https://www.amfiindia.com/net-asset-value/nav-download) links [NAVAll.txt](https://portal.amfiindia.com/spages/NAVAll.txt): every fund's latest price in one text file, over https, with no account or key. 1.5 MB, sent compressed, 14,573 lines with a fund. `;` between eight columns: code, two ISINs, name, plan, option, price, date (`29-Dec-2026`). At 23:16 IST most prices were that day's, and the file was 17 minutes old; AMFI's pages that could be read give no update time. The [terms](https://www.amfiindia.com/terms-of-use) allow personal, non-commercial use, do not mention automatic downloads, and forbid publishing the content or storing a significant part of the site | Used |
+| NSE, stocks | The [terms](https://www.nseindia.com/static/nse-terms-of-use) prohibit any "systematic or automated data collection" | Not used |
+| BSE, stocks | The [disclaimer](https://www.bseindia.com/static/about/disclaimer) prohibits reproducing its data, and its site refuses automated requests | Not used |
+
+No other stock source that is official, free and without an account or key was found; unofficial and scraped ones are not used. Under AMFI's terms the app is for personal use: publishing it would need AMFI's consent. A third-party mirror was not needed.
+
+**What is sent.** One `GET` of that file, the same for everyone: no query, body, cookie or account, and the user agent `Dart`. Funds are looked up on the phone, so not even their codes leave it. AMFI sees the internet address and the time, as any site does, and the setting says so. The list is kept in memory only; the database gets just the linked funds' prices.
+
+**When.** While the setting is off, nothing. While on: by itself on opening Paisa or coming back to it, at most once a calendar day and only with a linked fund, plus Refresh and searching for a fund. A failed try, a manual refresh and a search count as the day's. No background work. Turning it off keeps prices and links. The setting is in backups like every other one.
+
+**Linking.** On a fund's page or in the setting: search AMFI's list by name or code, and pick. The search starts with the holding's name, but nothing is linked until it is picked. A code typed in before Phase 18 is a note, not a link. Picking another fund removes the prices fetched for the earlier one, as they were never this fund's; removing the link keeps them. Typed prices are never removed.
+
+**The rule for a fetched price** (`stepFor` in `lib/domain/fund_prices.dart`). It is dated the day the list gives, never the day of the download. By day, not time:
+- A price typed in for that day or a later one stays, and the fetched one is not stored. If one is typed later for a day that has a fetched price, the typed one is used.
+- A fetched price of that day is replaced when the list corrects it. An older one than the last fetched is not stored.
+- Refused: a day in the future, and more than ten times up or down from the last price before that day. The fund then says so, and the price can be typed in.
+- Changing a fetched price by hand makes it a typed one.
+
+The price's line says "AMFI's price" and the history says "From AMFI" or "Typed in".
+
+**Reading the list.** https only, certificate checked, no redirect followed, 30 seconds, at most 8 MB unpacked. Prices become integers in ten-thousandths without a double; the few with more decimals are rounded, halves up. "N.A.", zero, negative, more than eight digits before the point and unreadable dates drop that line only. A file without its column names, or whose last line is not whole, is refused. All prices are stored together or none.
+
+**Failure.** Every price stays as it was. The status says in a sentence what went wrong, with the date and time of the last good update and Refresh.
+
 ## 6. iOS home-screen widget
 
 A WidgetKit extension (SwiftUI) that reads `widget_summary.json` from the App Group; it never touches SQLite or the Flutter engine. The Flutter app rewrites the JSON and calls `WidgetCenter.reloadAllTimelines` (via `home_widget`) after every transaction, budget or salary change.
@@ -406,4 +519,6 @@ A WidgetKit extension (SwiftUI) that reads `widget_summary.json` from the App Gr
 - [ ] Should credits other than salary (refunds, cashbacks, transfers from your own accounts) count as income, or be tagged as a separate "Transfer" type and excluded from income charts?
 - [ ] Month boundary is now a user toggle (5.11). Should the salary-day picker default to the day your HDFC credit usually lands, or stay blank until set?
 - [ ] Default category list: keep the seed in 3.2 or start from your own?
+- [ ] Which bank is the second account with? If not HDFC, Phase 15 or 16 needs sample messages with the personal details changed.
+- [x] May Paisa go online for prices (Phase 18)? Yes, on 2026-12-29, for prices only (5.23).
 - [ ] App name: keep "Paisa" or pick another before Phase 1 (bundle ID and App Group ID derive from it).

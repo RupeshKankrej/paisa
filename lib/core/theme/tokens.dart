@@ -11,6 +11,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.textPrimary,
     required this.textSecondary,
     required this.accent,
+    required this.income,
+    required this.debit,
   });
 
   static const dark = AppPalette(
@@ -21,6 +23,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
     textPrimary: Color(0xFFFFFFFF),
     textSecondary: Color(0xFF8A949C),
     accent: Color(0xFFF2F2F2),
+    income: AppColors.income,
+    debit: AppColors.debit,
   );
 
   static const light = AppPalette(
@@ -31,6 +35,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
     textPrimary: Color(0xFF12171B),
     textSecondary: Color(0xFF5C6770),
     accent: Color(0xFF1C2227),
+    income: Color(0xFF1E7A4F),
+    debit: Color(0xFFBF3B45),
   );
 
   final Color bg;
@@ -42,6 +48,10 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color textPrimary;
   final Color textSecondary;
   final Color accent;
+
+  /// Income and over-budget text; at least 4.5:1 on [bg] and [surface].
+  final Color income;
+  final Color debit;
 
   @override
   AppPalette copyWith() => this;
@@ -58,6 +68,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
       textPrimary: mix(textPrimary, other.textPrimary),
       textSecondary: mix(textSecondary, other.textSecondary),
       accent: mix(accent, other.accent),
+      income: mix(income, other.income),
+      debit: mix(debit, other.debit),
     );
   }
 }
@@ -73,11 +85,12 @@ abstract final class AppColors {
   static const income = Color(0xFF4CC38A);
   static const expense = Color(0xFF5AA9F5);
 
-  /// Debit amounts in lists: SPEC 5.2 keeps them red-ish.
+  /// Bars below zero. Red text is `palette.debit`, which suits the theme.
   static const debit = Color(0xFFE8737A);
 
-  /// Swipe-delete action and destructive buttons (references 24, 25).
-  static const delete = Color(0xFFCB5550);
+  /// Red shapes: swipe-delete, destructive buttons (references 24, 25), and
+  /// over-budget rings, bars and outlines. White text on it is 4.7:1.
+  static const delete = Color(0xFFC64B46);
 }
 
 abstract final class AppRadii {

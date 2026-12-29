@@ -14,6 +14,13 @@ final hdfcTemplates = [
     r'INR (?<amount>[\d,]+\.?\d*) deposited in HDFC Bank A/c XX(?<last4>\d{4}) '
     r'on (?<date>'
     '$datePattern'
-    r') for (?<party>.+?)\.Avl bal',
+    r') for (?<party>.+?)\.Avl bal(?: INR (?<balance>[\d,]+(?:\.\d{1,2})?))?',
+  ),
+  MessageTemplate(
+    TransactionType.credit,
+    r'Rs\.(?<amount>[\d,]+\.?\d*) credited to HDFC Bank A/c XX(?<last4>\d{4}) '
+    r'on (?<date>'
+    '$datePattern'
+    r') from (?:VPA )?(?<party>.+?) \(UPI\D*(?<ref>\d+)\)',
   ),
 ];

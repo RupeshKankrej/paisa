@@ -10,24 +10,97 @@ import 'package:go_router/go_router.dart';
 import '../core/money.dart';
 import '../core/theme/motion.dart';
 import '../core/theme/tokens.dart';
+import '../data/providers.dart';
 import '../features/expenses/transaction_sheet.dart';
+import '../features/settings/account_picker.dart';
 import 'glass.dart';
-import 'month_picker.dart';
 
 const _navHeight = 64.0;
 const _navGap = 8.0;
 
-/// App bar for a tab: settings button on the left, month dropdown or a title.
-AppBar tabAppBar({Widget title = const MonthPicker(), List<Widget>? actions}) =>
-    AppBar(
-      leading: const _SettingsButton(),
-      leadingWidth: 64,
-      title: title,
-      actions: actions,
-    );
+/// App bar for a tab: settings button on the left, then the account the tab
+/// shows, or a title.
+AppBar tabAppBar({
+  Widget title = const AccountSwitcher(),
+  List<Widget>? actions,
+  Widget? flexibleSpace,
+}) => AppBar(
+  flexibleSpace: flexibleSpace,
+  leading: const _SettingsButton(),
+  leadingWidth: 64,
+  title: title,
+  actions: actions,
+);
 
 /// App bar for a tab whose page scrolls under it, month dropdown in the page.
-AppBar floatingTabAppBar() => tabAppBar(title: const SizedBox.shrink());
+/// [top] is the page's colour at its very top, where that is not the background.
+AppBar floatingTabAppBar({Color? top}) =>
+    tabAppBar(flexibleSpace: _TopFade(top));
+
+/// Fades a list out under the clock and settings button once it is scrolled.
+class _TopFade extends StatefulWidget {
+  const _TopFade(this.top);
+
+  final Color? top;
+
+  @override
+  State<_TopFade> createState() => _TopFadeState();
+}
+
+class _TopFadeState extends State<_TopFade> {
+  static const _appears = 40.0;
+
+  /// About the Activity header's height, over which its colour reaches the
+  /// background's.
+  static const _headerHeight = 420.0;
+
+  ScrollNotificationObserverState? _observer;
+  var _offset = 0.0;
+
+  void _onScroll(ScrollNotification scroll) {
+    if (scroll.metrics.axis != Axis.vertical || scroll.depth != 0) return;
+    final offset = scroll.metrics.pixels.clamp(0.0, _headerHeight);
+    if (offset != _offset) setState(() => _offset = offset);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _observer?.removeListener(_onScroll);
+    _observer = ScrollNotificationObserver.maybeOf(context)
+      ?..addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _observer?.removeListener(_onScroll);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = context.palette.bg;
+    final color = Color.lerp(
+      widget.top ?? bg,
+      bg,
+      _offset / _headerHeight,
+    )!.withValues(alpha: (_offset / _appears).clamp(0.0, 1.0));
+    return IgnorePointer(
+      child: DecoratedBox(
+        key: const Key('top-fade'),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0.55, 1],
+            colors: [color, color.withValues(alpha: 0)],
+          ),
+        ),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
 
 /// Where a page under [floatingTabAppBar] starts, measured from a context above
 /// its Scaffold, which has not yet added the bar to the insets.
@@ -84,34 +157,40 @@ class _AddFabState extends ConsumerState<AddFab> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => StayPut(
-    child: Padding(
-      // A Scaffold strips safe-area insets from its FAB, so ask the view. Less 16,
-      // the margin the Scaffold already leaves below a FAB.
-      padding: EdgeInsets.only(
-        bottom:
-            max(
-              MediaQueryData.fromView(View.of(context)).viewPadding.bottom,
-              _navGap,
-            ) +
-            _navHeight +
-            12 -
-            16,
-      ),
-      child: GlassSurface(
-        borderRadius: BorderRadius.circular(AppRadii.round),
-        color: context.palette.accent,
-        opacity: 0.78,
-        child: FloatingActionButton(
-          heroTag: null, // one per tab, all alive in the shell's IndexedStack
-          tooltip: 'Add transaction',
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          highlightElevation: 0,
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            openTransactionSheet(context, ref);
-          },
-          child: const Icon(Icons.add),
+    child: AnimatedSlide(
+      // Down past the pill nav and off the screen.
+      offset: Offset(0, ref.watch(fabTuckedProvider) ? 1.2 : 0),
+      duration: context.motion(),
+      curve: Curves.easeOut,
+      child: Padding(
+        // A Scaffold strips safe-area insets from its FAB, so ask the view. Less 16,
+        // the margin the Scaffold already leaves below a FAB.
+        padding: EdgeInsets.only(
+          bottom:
+              max(
+                MediaQueryData.fromView(View.of(context)).viewPadding.bottom,
+                _navGap,
+              ) +
+              _navHeight +
+              12 -
+              16,
+        ),
+        child: GlassSurface(
+          borderRadius: BorderRadius.circular(AppRadii.round),
+          color: context.palette.accent,
+          opacity: 0.78,
+          child: FloatingActionButton(
+            heroTag: null, // one per tab, all alive in the shell's IndexedStack
+            tooltip: 'Add transaction',
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            highlightElevation: 0,
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              openTransactionSheet(context, ref);
+            },
+            child: const Icon(Icons.add),
+          ),
         ),
       ),
     ),
@@ -194,6 +273,150 @@ class GroupedCard extends StatelessWidget {
     ),
   );
 }
+
+/// The last row of a card, which adds to it.
+class AddRow extends StatelessWidget {
+  const AddRow(this.label, {super.key, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        color: context.palette.surfaceRaised,
+        borderRadius: BorderRadius.circular(AppRadii.chip),
+      ),
+      child: const Icon(Icons.add),
+    ),
+    title: Text(label, style: TextStyle(color: context.palette.textSecondary)),
+    onTap: onTap,
+  );
+}
+
+/// A row's name with its amounts at the end. At large text sizes the amounts go
+/// under the name, as side by side they leave it no room. In a ListTile this is
+/// the title: a trailing widget is never let grow past 56 points.
+class NameAndAmounts extends StatelessWidget {
+  const NameAndAmounts({super.key, required this.name, required this.amounts});
+
+  final Widget name;
+  final Widget amounts;
+
+  @override
+  Widget build(BuildContext context) => largeText(context)
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [
+            name,
+            Align(alignment: Alignment.centerRight, child: amounts),
+          ],
+        )
+      : Row(
+          spacing: 16,
+          children: [
+            Expanded(child: name),
+            amounts,
+          ],
+        );
+}
+
+/// Two or three lines of a row, each with its own figure at the end, so a wide
+/// caption takes no room from the name. At large text sizes the figures go
+/// under the lines.
+class PairedLines extends StatelessWidget {
+  const PairedLines({super.key, required this.lines, required this.figures});
+
+  final List<Widget> lines;
+  final List<Widget> figures;
+
+  @override
+  Widget build(BuildContext context) => largeText(context)
+      ? NameAndAmounts(
+          name: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: lines,
+          ),
+          amounts: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            spacing: 2,
+            children: figures,
+          ),
+        )
+      : Column(
+          spacing: 2,
+          children: [
+            for (final (i, line) in lines.indexed)
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: line),
+                  ?figures.elementAtOrNull(i),
+                ],
+              ),
+          ],
+        );
+}
+
+/// One of a few choices, outlined when it is the one.
+class ChoiceTile extends StatelessWidget {
+  const ChoiceTile({
+    super.key,
+    required this.label,
+    required this.detail,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String detail;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    child: Material(
+      color: context.palette.surfaceRaised,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.chip),
+        side: selected
+            ? BorderSide(color: context.palette.textPrimary, width: 2)
+            : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 2,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(detail, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Whether the text size is past iOS's normal steps, where a row laid out for
+/// one line runs out of width.
+bool largeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(1) > 1.2;
+
+/// Axis labels and calendar cells sit in fixed space, so they grow only a little.
+TextScaler chartTextScaler(BuildContext context) =>
+    MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2);
 
 typedef PillNavItem = ({IconData icon, IconData selectedIcon, String label});
 
@@ -474,6 +697,8 @@ class _PillNavButton extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 child: Text(
                   item.label,
+                  // Fixed, as in an iOS tab bar: larger labels run off the pill.
+                  textScaler: TextScaler.noScaling,
                   style: TextStyle(
                     color: color,
                     fontSize: 11,

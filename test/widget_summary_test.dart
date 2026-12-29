@@ -32,6 +32,7 @@ void main() {
       'spent_paise': 12000,
       'salary_paise': 10000,
       'remaining_paise': -2000,
+      'transfers_paise': 0,
       'top_categories': [
         {'name': 'Uncategorised', 'color': 0xFF9E9E9E, 'spent_paise': 5000},
       ],
@@ -39,6 +40,22 @@ void main() {
       'quick_categories': <Object>[],
       'updated_at': '2026-10-31T12:00:00.000Z',
     });
+  });
+
+  test('transfers lower what is left, and are not spending', () {
+    final json = jsonDecode(
+      widgetSummaryJson(
+        month: '2026-10',
+        spend: {null: 1000},
+        salary: 10000,
+        categories: const {},
+        now: DateTime(2026, 10, 31),
+        moved: (into: 500, out: 3000),
+      ),
+    ) as Map<String, dynamic>;
+    expect(json['spent_paise'], 1000);
+    expect(json['remaining_paise'], 6500);
+    expect(json['transfers_paise'], -2500);
   });
 
   test('no salary leaves salary and remaining null, not a false negative', () {
@@ -131,7 +148,7 @@ void main() {
     expect(spentToday['remaining_paise'], isNull);
     expect((spentToday['daily_spent_paise'] as List)[now.day - 1], 12000);
 
-    await db.setSalary(null, 100000);
+    await db.setSalary(1, null, 100000);
     final withSalary = await settled((v) => v['remaining_paise'] == 88000);
     expect(withSalary['salary_paise'], 100000);
 
@@ -145,7 +162,7 @@ void main() {
         source: TransactionSource.manual,
       ),
     );
-    await db.setSalary(null, 200000);
+    await db.setSalary(1, null, 200000);
     expect(
       (await settled((v) => v['salary_paise'] == 200000))['spent_paise'],
       12000,

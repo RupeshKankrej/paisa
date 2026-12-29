@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'balances.dart';
 import 'budget.dart';
 
 const _uncategorisedColor = 0xFF9E9E9E;
@@ -12,6 +13,7 @@ String widgetSummaryJson({
   required int? salary,
   required Map<int, ({String name, int color})> categories,
   required DateTime now,
+  MovedTotals moved = (into: 0, out: 0),
   List<int> dailySpent = const [],
   List<({int id, String name, String emoji})> quickCategories = const [],
 }) {
@@ -27,7 +29,10 @@ String widgetSummaryJson({
     'month': month,
     'spent_paise': spent,
     'salary_paise': salary,
-    'remaining_paise': salary == null ? null : salary - spent,
+    'remaining_paise': leftThisMonth(salary, spent, moved),
+    // Net, and negative when more went out: remaining is not salary less spent.
+    // Purchases and sales of investments are in it too.
+    'transfers_paise': moved.into - moved.out,
     'top_categories': [
       for (final c in top.take(3))
         {'name': c.name, 'color': c.color, 'spent_paise': c.paise},

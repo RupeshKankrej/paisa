@@ -61,13 +61,13 @@ void main() {
   }
 
   Future<Map<String?, int>?> stored(WidgetTester tester, int id) async =>
-      (await tester.runAsync(() => db.watchBudgetAmounts().first))![id];
+      (await tester.runAsync(() => db.watchBudgetAmounts().first))![1]?[id];
 
   testWidgets('a card shows what is left, and the ring reads spend', (
     tester,
   ) async {
-    await db.setSalary(null, 10000000);
-    await db.setBudget(travel, null, 1000000);
+    await db.setSalary(1, null, 10000000);
+    await db.setBudget(1, travel, null, 1000000);
     await db.addTransaction(
       TransactionsCompanion.insert(
         type: TransactionType.debit,
@@ -85,8 +85,8 @@ void main() {
   });
 
   testWidgets('a limit past the salary cannot be saved', (tester) async {
-    await db.setSalary(null, 10000000); // 1,00,000
-    await db.setBudget(travel, null, 1000000); // 10,000
+    await db.setSalary(1, null, 10000000); // 1,00,000
+    await db.setBudget(1, travel, null, 1000000); // 10,000
     await pump(tester, const BudgetScreen());
 
     await tester.tap(find.text('Add category'));
@@ -126,7 +126,7 @@ void main() {
   testWidgets('the same block applies when a limit is set from Summary', (
     tester,
   ) async {
-    await db.setSalary(null, 100000);
+    await db.setSalary(1, null, 100000);
     await pump(tester, const CategoriesScreen());
     await tester.tap(find.text('Food'));
     await tester.pumpAndSettle();
@@ -140,8 +140,8 @@ void main() {
   testWidgets('a salary override moves the cap for that month only', (
     tester,
   ) async {
-    await db.setSalary(null, 100000);
-    await db.setSalary(month, 500000);
+    await db.setSalary(1, null, 100000);
+    await db.setSalary(1, month, 500000);
     await pump(tester, const CategoriesScreen());
     await tester.tap(find.text('Food'));
     await tester.pumpAndSettle();
@@ -151,9 +151,9 @@ void main() {
   testWidgets('every month replaces an override; blank removes the limit', (
     tester,
   ) async {
-    await db.setSalary(null, 10000000);
-    await db.setBudget(food, null, 100000);
-    await db.setBudget(food, month, 50000);
+    await db.setSalary(1, null, 10000000);
+    await db.setBudget(1, food, null, 100000);
+    await db.setBudget(1, food, month, 50000);
     await pump(tester, const BudgetScreen());
 
     await tester.tap(find.text('Food'));
@@ -178,9 +178,9 @@ void main() {
   testWidgets('a blank amount still saves when past a lowered salary', (
     tester,
   ) async {
-    await db.setSalary(null, 100000);
-    await db.setBudget(food, null, 200000);
-    await db.setBudget(travel, null, 200000);
+    await db.setSalary(1, null, 100000);
+    await db.setBudget(1, food, null, 200000);
+    await db.setBudget(1, travel, null, 200000);
     await pump(tester, const BudgetScreen());
     await tester.tap(find.text('Food'));
     await tester.pumpAndSettle();
@@ -194,8 +194,8 @@ void main() {
   testWidgets('Allocate updates live, blocks, and saves only on Confirm', (
     tester,
   ) async {
-    await db.setSalary(null, 10000000);
-    await db.setBudget(travel, null, 1000000);
+    await db.setSalary(1, null, 10000000);
+    await db.setBudget(1, travel, null, 1000000);
     await pump(tester, const BudgetScreen());
 
     await tester.tap(find.byTooltip('Allocate budget'));

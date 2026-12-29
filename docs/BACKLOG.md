@@ -7,7 +7,6 @@
 - Show the ignored count in Settings. Ignored messages are invisible today, which hid a misconfigured Shortcut during Phase 2 testing.
 - Clear a row's category back to uncategorised.
 - Refresh the selected month when the app resumes in a new month.
-- Parser: add a template for real HDFC UPI credits ("Credit Alert! Rs.1.00 credited to HDFC Bank A/c XX8765 on 31-10-26 from VPA ... (UPI ...)"). One landed in Unparsed on the iPhone on 2026-10-31; the current credit template covers only the "deposited" NEFT wording.
 - Show a trace when a message is skipped as an already-seen fingerprint. It leaves no new log row today, so a Shortcut resending the same wrong text looks exactly like the automation not firing.
 - Remember the salary day when the month boundary switch is turned off.
 - Tap a day-wise bar or a date-range point to see its exact amount (SPEC 5.8 asks for this only on the month-wise chart).
@@ -15,10 +14,10 @@
 - Widget tap opens Expenses on whichever month is picked in the app, which may differ from the month the widget shows.
 - Update SPEC 3.3 and 2.4: `home_widget` reloads the widget but cannot write `widget_summary.json`; our own channel does.
 - Lock-screen widget (`accessoryRectangular`, SPEC 6 nice-to-have).
-- Filter chips from SPEC 5.12 that have no behaviour yet: search, Monthly, All accounts, sort. Add each with its feature.
+- Filter chips from SPEC 5.12 that have no behaviour yet: search, Monthly, sort. Add each with its feature.
 - Update SPEC 5.12 or the reference: the radii table says icon tiles 999, the screenshots show rounded squares.
 - Reconcile SPEC 5.12 "the budget pie becomes the Summary donut" with reference 03: the donut shows spend share, so slices match the % pills, and the 5.8 budget pie stays on Analytics, below the calendar (Phase 10).
-- Account chip in the add sheet for manual rows, and the sheet's overflow menu from reference 02. Both need multiple accounts.
+- The add sheet's overflow menu from reference 02.
 - Amounts without empty paise on Activity's hero and Summary, as the references show. Activity's rows and day totals have it (`Money.short`). SPEC 4.1 keeps `₹1,23,456.00` elsewhere.
 - Decide whether to replace the 8 older categories on an existing install with the new SPEC 5.14 expense seed. The migration only adds the 2 income seeds.
 - The SPEC 5.14 filter has no Uncategorised tile: any subset hides uncategorised rows. The Activity Uncategorised chip needs the filter on All.
@@ -33,7 +32,7 @@
 - A default limit saved for every month is checked against the selected period's salary only; a month with a lower override can still end up past its salary, and Summary's note then flags it.
 - Try `liquid_glass_native` for the tab bar and sheets (SPEC 5.15); not evaluated in Phase 11, since the hand-built surface met the frame budget.
 - Refraction on chips: they scroll without repainting, so they only blur. Needs the lens to follow the scroll position.
-- Collapse snackbars and keep swipe-back under iOS Reduce Motion.
+- Collapse snackbars under iOS Reduce Motion.
 - Update SPEC 5.15: edge refraction shader, flat nav on `surfaceRaised`, and that the iPhone 15 is 60 Hz.
 - Per-row list items for the day sheet and other long lists if they ever get long; only Activity has them.
 - Excel export from an overflow menu on Activity (SPEC 5.10): reference 01 has no such menu, so export is in Settings only.
@@ -41,3 +40,16 @@
 - Remove the old Phase 11 `Documents/perf.txt` from the iPhone.
 - Receipt scan and voice entry: the scan and mic buttons on the reference widget. No such features exist, so those slots open Activity and Analytics.
 - iOS 26 interactive snippet for quick add (SPEC 5.19): category chips and Save in one card. Phase 13 uses the step-by-step prompts.
+- A bank choice on an account. Accounts made in the app name no bank, so two of them cannot share the same last 4 digits even at different banks. Needed once a second bank has a parser.
+- Restore: refuse a backup whose default account setting names no account. Paisa cannot write one.
+- Read the messages in Unparsed again after a new template is added. They are not re-read today, so the UPI credit of 2026-10-31 on the iPhone stays there and has to be added by hand.
+- A time of day on the add sheet. A row gets the time it is typed in, so a morning purchase entered after Set balance at noon lowers a balance that already had it; Set balance again corrects it.
+- Transfers in the CSV, if a format with a transfer type is ever wanted.
+- The widget for a default savings account shows spending only, not its balance.
+- Gain made on past sales of an investment, beside the gain on what is still held.
+- Unit splits and mergers of a holding. Bonus shares can be entered as a purchase of ₹0; a split needs its starting units edited.
+- Dividends of a holding, linked to it. They are income like any other credit today.
+- A new bank message could offer to join the purchase typed in for it, as a transfer's second message does.
+- A full name for a holding on its own page when the title cuts it.
+- Automatic stock prices, if a source turns up that is official, free, needs no account and allows it. NSE and BSE do not (SPEC 5.23, checked 2026-12-29).
+- The ISIN in the fund search. Two funds in AMFI's list can have the same name, plan and option, and differ only in code and price.
