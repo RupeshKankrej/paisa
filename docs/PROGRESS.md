@@ -1,5 +1,47 @@
 # Progress
 
+## Phase 19: Email alerts (2026-12-30)
+
+Status: built on branch `phase-19-email-alerts`, not merged or pushed. SPEC 5.24. **Not on the iPhone, which has Phase 18 (schema 10).** No real HDFC email has been seen, so **no email wording is confirmed.**
+
+### What was built
+- **Unparsed is read again** by itself after an update with a new format, and with Read again. A message keeps its own date and time. If its payment looks typed in by hand, Paisa asks first.
+- **Emails as text:** tags, entities, invisible characters, greeting and footer are tolerated. A message is cut at 65,536 characters, between words. Every pattern part has a limit.
+- **One payment by SMS and email is one entry**, in either order, also when the first was edited, deleted, or marked as a transfer or an investment. Without a shared reference both stay and Paisa asks, on Activity and in Settings → Possible duplicates.
+- **Three HDFC email formats, all UNCONFIRMED** (`lib/domain/parser/templates/hdfc_email.dart`): UPI debit in two wordings and UPI credit, as read by another open-source project in 2026. They match to the letter; anything else goes to Unparsed whole.
+- **Setup steps** in Settings for bank SMS and bank emails. The `Ingest bank message` action has a Kind, SMS or Email. The existing SMS automation should need no change, as SMS is the default.
+- **Data:** schema 11 adds nine columns to `ingest_log`, filled from the text of existing rows, and changes no other table. Backups from schema 5 to 10 restore.
+
+### Decisions
+- What the messages said is compared, not their entries. Before, an entry whose amount was edited, or that was deleted, would have come back with its email.
+- "Within a short time" (5.24) is the same date in both messages, as an email can arrive hours late.
+- A message like an entry the user deleted is held back until they say, not added.
+- An email that names no tracked sender is kept in Unparsed. Before, any such message was dropped without its text; an SMS still is.
+- A line up to a minute older than the last one is read. Two automations at once could otherwise lose one.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 516 passed, 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_10.sql` and what the Phase 18 build showed for it were recorded before any change. After the upgrade every amount is the same, for both accounts.
+- Swift: 5 tests passed on an iOS simulator, with the intent built. The action was not run from Shortcuts.
+- Hostile 64 KB texts against every pattern: each under a second.
+- Rendered with invented data: every changed screen in light and dark, iPhone SE and 15, normal and 1.35x text. No overflow.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every figure is as before, except for messages that were waiting in Unparsed: they are added, or asked about if you typed them in.
+2. Settings → Unparsed messages: the UPI credit from October is gone, or is asked about.
+3. The next bank SMS still arrives with the automation as it is.
+4. Set up the email automation from Settings → Set up bank emails. Note any step whose wording differs on the phone.
+5. After the next HDFC email, open Paisa: it is an entry, or it is in Unparsed with its whole text. If neither, the automation handed over nothing usable.
+6. A payment with both an SMS and an email is one entry.
+7. If the email automation ran before this install, check Unparsed for those emails.
+
+### Open issues
+- **Waiting for real samples:** one debit and one credit email from HDFC, with the details changed. To correct a format, change its sentence in `hdfc_email.dart` and its sample in `test/hdfc_email_test.dart`; waiting emails are then read again by themselves.
+- Apple does not say what the Email automation hands over, or whether it runs on a locked iPhone. Only the phone can show it (SPEC 5.24).
+- Emails the Phase 18 app reads before this install are kept only if they contain "HDFC Bank".
+- Emails that are not payments stay in Unparsed, with no way to remove them (backlog).
+- The bank's own notice about the SMS change has not been seen.
+
 ## Phase 18: Automatic prices (2026-12-29)
 
 Status: built on branch `phase-18-prices` (from Phase 17), not merged or pushed. SPEC 5.23. **Not on the iPhone, which has Phase 17 (schema 9).**

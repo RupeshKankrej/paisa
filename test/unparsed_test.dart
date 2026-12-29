@@ -264,6 +264,9 @@ void main() {
   }
 
   testWidgets('the screen reads again, and asks', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 1500);
+    addTearDown(tester.view.reset);
     await tester.runAsync(() async {
       await typed(name: 'From Sam');
       await waiting(upiCreditSample);

@@ -33,7 +33,10 @@ class QuestionsNotice extends ConsumerWidget {
                   ? 'Is this the same payment?'
                   : '$count payments to check',
             ),
-            subtitle: const Text('A bank message may repeat an entry.'),
+            subtitle: Text(
+              'A bank message may repeat an entry.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context, rootNavigator: true).push(
               MaterialPageRoute<void>(builder: (_) => const MessagesScreen()),
@@ -81,16 +84,7 @@ class MessagesScreen extends ConsumerWidget {
       child: Text(text, style: caption),
     );
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Messages to check'),
-        actions: [
-          if (unread.isNotEmpty)
-            TextButton(
-              onPressed: () => _readAgain(context, ref),
-              child: const Text('Read again'),
-            ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Bank messages')),
       body: questions.isEmpty && unread.isEmpty
           ? const Center(child: Text('No messages to check'))
           : ListView(
@@ -108,6 +102,11 @@ class MessagesScreen extends ConsumerWidget {
                     children: [
                       for (final m in unread)
                         _UnreadTile(messageWords(m.rawText ?? '')),
+                      ListTile(
+                        leading: const Icon(Icons.refresh),
+                        title: const Text('Read again'),
+                        onTap: () => _readAgain(context, ref),
+                      ),
                     ],
                   ),
                 ],
@@ -125,7 +124,12 @@ class _UnreadTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    title: Text(text, maxLines: 6, overflow: TextOverflow.ellipsis),
+    title: Text(
+      text,
+      maxLines: 6,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.bodySmall,
+    ),
     onTap: () => showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(

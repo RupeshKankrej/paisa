@@ -42,7 +42,6 @@
 - iOS 26 interactive snippet for quick add (SPEC 5.19): category chips and Save in one card. Phase 13 uses the step-by-step prompts.
 - A bank choice on an account. Accounts made in the app name no bank, so two of them cannot share the same last 4 digits even at different banks. Needed once a second bank has a parser.
 - Restore: refuse a backup whose default account setting names no account. Paisa cannot write one.
-- Read the messages in Unparsed again after a new template is added. They are not re-read today, so the UPI credit of 2026-10-31 on the iPhone stays there and has to be added by hand.
 - A time of day on the add sheet. A row gets the time it is typed in, so a morning purchase entered after Set balance at noon lowers a balance that already had it; Set balance again corrects it.
 - Transfers in the CSV, if a format with a transfer type is ever wanted.
 - The widget for a default savings account shows spending only, not its balance.
@@ -53,3 +52,7 @@
 - A full name for a holding on its own page when the title cuts it.
 - Automatic stock prices, if a source turns up that is official, free, needs no account and allows it. NSE and BSE do not (SPEC 5.23, checked 2026-12-29).
 - The ISIN in the fund search. Two funds in AMFI's list can have the same name, plan and option, and differ only in code and price.
+- Remove a message from Unparsed. Emails that are not payments, such as a statement notice, stay there.
+- Ask also about a new message whose payment was already typed in by hand. Only messages read again from Unparsed are checked today.
+- Undo for the answer to a possible duplicate.
+- Two equal payments whose messages have the same text and no reference number are taken for one message sent twice. No format of today is without both a reference and a balance; mind it in Phase 20.

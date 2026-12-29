@@ -94,13 +94,13 @@ paisa/
 | `budgets` | id, account\_id, category\_id, month (nullable), amount\_paise | `month = NULL` is the default limit; a row with a month overrides it for that month. Each account has its own (5.20) |
 | `salary` | id, account\_id, month (nullable), amount\_paise | Same override pattern as budgets. Salary accounts only |
 | `accounts` | id, name, kind (salary/savings), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived | Phase 15 (5.20). The default account's id is the `default_account` setting, the one the tabs show `current_account` |
-| `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
+| `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share/email), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
 | `balance_points` | id, account\_id, at, amount\_paise | Phase 16 (5.21). What an account held at a moment; balances are computed from these, never stored |
 | `transfers` | id, from\_account, to\_account, amount\_paise, occurred\_at, note, from\_message, to\_message | Phase 16 (5.21). Never in `transactions`, so no total picks them up. The two message columns hold the transaction rows a transfer was marked from, as JSON, to put them back |
 | `holdings` | id, name, kind (fund/stock), code (nullable), code\_name (nullable) | Phase 17 (5.22). Units, cost and value are computed, never stored. `code_name` is the fund's name at AMFI as picked by the user (5.23); while it is null the code is only a typed note |
 | `trades` | id, holding\_id, type (opening/buy/sell), units\_e4, amount\_paise, occurred\_at, account\_id (nullable), message | Phase 17 (5.22). Never in `transactions`. `account_id` is the account that paid or was paid; `message` holds the transaction row it was marked from, as JSON |
 | `holding_prices` | id, holding\_id, at, price\_e4, fetched\_code (nullable) | Phase 17 (5.22). Every price, with its date. `fetched_code` is the fund code it was fetched for (5.23), null for a typed one |
-| `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed) | Dedup store: fingerprint = SHA-256 of normalised raw text; also keeps `ref_no` when present |
+| `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed), ref\_no, raw\_text, received\_at, source, type, amount\_paise, paid\_on, account\_last4, bank, same\_as, ask\_about | Dedup store: fingerprint = SHA-256 of normalised raw text. Since schema 11 (5.24) it also keeps what each message said, so an entry that was edited or deleted is still known when its payment arrives again. `raw_text` is kept while a message is unread. `same_as` and `ask_about` point to another line of the log |
 
 `month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise; units and unit prices are integers in ten-thousandths (`_e4`). A credit from the tracked account is **income**; a debit is an **expense**. A transfer between own accounts is neither (5.21), nor is buying or selling an investment (5.22).
 
@@ -108,7 +108,7 @@ paisa/
 
 | File | Writer | Reader | Shape |
 | --- | --- | --- | --- |
-| `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense |
+| `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. `source` is `intent` for an SMS, `email` or `share`. At most 65,536 characters of a message are kept, cut between words. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense |
 | `categories.json` | Flutter app | `AddExpenseIntent` | `[{"id": 3, "name": "Food", "emoji": "🍔", "type": "expense"}, …]` in the user's sort order, archived ones left out; rewritten whenever categories change and on every launch |
 | `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "transfers_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account. Remaining counts transfers (5.21) and investments bought or sold with the account (5.22); `transfers_paise` is the net of both, negative when more went out. What investments are worth is never in it |
 
@@ -170,7 +170,7 @@ A template may also name a `balance` group, the "Avl bal" some messages carry; 5
 
 Date formats to support: `DD/MM/YY`, `DD-MMM-YY`, `DD-MM-YY`. Two-digit years map to 20YY. Amount strips commas and converts to paise. For credits, `party` keeps the whole NEFT/IMPS descriptor; the row title shows the first 40 characters.
 
-**Dedup.** Fingerprint is the primary key. As a second guard, if a new transaction has the same `ref_no`, `amount_paise`, `occurred_at` date, type, bank and account digits as an existing one, or as a message a transfer holds, treat it as a duplicate. Type and digits count because a transfer between two own accounts brings two messages with one ref, and both must be kept (Phase 16). Manual expenses are never deduped. The last processed `received_at` is stored in settings so the inbox reader can also skip stale lines if the file is ever replayed.
+**Dedup.** Fingerprint is the primary key. As a second guard, if a new transaction has the same `ref_no`, `amount_paise`, `occurred_at` date, type, bank and account digits as an existing one, or as a message a transfer holds, treat it as a duplicate. Type and digits count because a transfer between two own accounts brings two messages with one ref, and both must be kept (Phase 16). What the messages said is compared (`ingest_log`), not their entries, which may have been edited or deleted. Manual expenses are never deduped, but a message read again from Unparsed asks about one that looks the same (5.24). The last processed `received_at` is stored in settings so the inbox reader can also skip stale lines if the file is ever replayed. A line up to a minute older is still read, as two automations can write at once.
 
 **Other banks later.** Adding a bank = adding a template file in `domain/parser/templates/<bank>.dart` plus golden tests; no UI change.
 
@@ -227,7 +227,7 @@ All charts use fl\_chart and the same month/date pickers. Empty states show a sh
 
 ### 5.9 Settings
 
-Tracked senders · Salary default · Categories (manage, reorder, archive) · Unparsed messages · Month boundary (5.11) · Automatic prices (5.23) · Export: Excel per month (5.10), CSV, JSON · Backup/restore · About. No login, no cloud sync in v1.
+Tracked senders · Salary default · Categories (manage, reorder, archive) · Unparsed messages and possible duplicates · Setup steps for SMS and email (5.24) · Month boundary (5.11) · Automatic prices (5.23) · Export: Excel per month (5.10), CSV, JSON · Backup/restore · About. No login, no cloud sync in v1.
 
 ### 5.10 Monthly Excel export
 
@@ -502,13 +502,26 @@ Agreed with Rupesh on 2026-12-30. News reports say HDFC and other banks stop SMS
 
 **How it gets in.** A second Shortcuts personal automation, **Email** from the bank's alert address, set to run immediately, runs the same `Ingest bank message` intent (2.1) with the email as input. Paisa never signs in to a mailbox and never goes online for this. The Share Extension stays the manual way. The email has to reach Apple's Mail app, and how quickly it does depends on the account.
 
-**Reading it.** An email is longer than an SMS and can carry a greeting, a footer, links and HTML leftovers. Templates match only the sentence that states the transaction. As for SMS, a message that does not match is kept whole in Unparsed and nothing is guessed. Wording is confirmed only by a real message; one that is not yet confirmed is marked so in the code and in PROGRESS.
+**Which way it came.** The intent has a Kind, SMS or Email, SMS unless set, so an automation made earlier keeps working. A format can also be marked as an email's, for one that was shared or came without the Kind. A message with no text is refused with an error Shortcuts shows, not dropped.
 
-**One payment, two messages.** A payment can send an SMS and an email. With the same reference number, amount, direction and account they are one entry, whichever comes first, and the later one only fills in what the first lacked, never what the user has changed. Without a reference on both, the same amount, direction and account within a short time from the other channel is not dropped by itself: both are kept and the user is asked. Two equal payments by the same channel are always two entries.
+**Reading it.** An email is longer than an SMS and can carry a greeting, a footer, links and HTML leftovers. Tags, entities, invisible characters and line breaks are taken out before reading (`messageWords`); the stored text and the fingerprint are untouched. Templates match only the sentence that states the transaction, and every part of a pattern has a length limit, so none can hang. An email that states two different payments is not read. As for SMS, a message that does not match is kept whole in Unparsed and nothing is guessed. An email that names no tracked sender is kept there too, as its automation is set to the bank's own address; an SMS that names none is still dropped without its text. Wording is confirmed only by a real message; one that is not yet confirmed is marked so in the code and in PROGRESS.
 
-**Unparsed is read again** when the app has a format it did not have before, and on request. A message read this way keeps its own date, and one the user has already added by hand is offered as a match and not added twice.
+**One payment, two messages** (`lib/domain/same_payment.dart`). A payment can send an SMS and an email. With the same reference number, amount, direction, account and date they are one entry, whichever comes first, and the later one only fills in what the first lacked, never what the user has changed. This compares what the messages said, so it also holds for an entry that was edited, deleted, or is held by a transfer or an investment.
 
-**Setup** is in Settings, with the steps for the SMS and the email automation.
+Without a reference on both, the same amount, direction and account on the same date from the other channel is not dropped by itself: both are kept and counted, and the user is asked. The date is the one in the messages, as an email can arrive hours late. The same reference with a date up to two days apart is asked about too. If the user deleted the first entry, the later message is held back until they say. Two equal payments by the same channel are always two entries, and one message of each channel is paired at most.
+
+**The question** is on Activity for the current account and in Settings → Possible duplicates: **Same payment** or **Two payments**. "Same" keeps the first entry, or the later one if only that is changed, or is a transfer or an investment; it takes over a name, category, note or reference the kept one lacks. Deleting either entry by hand settles it too.
+
+**Unparsed is read again** when the app has a format it did not have before, and on request. A message read this way keeps its own date and arrival time. If an entry typed in by hand looks the same (amount, direction and account, within seven days; a transfer or investment within two), nothing is added until the user says whether it is the same payment. "Same" keeps what they typed and fills in the rest.
+
+**Setup** is in Settings, with the steps for the SMS and the email automation. Checked on Apple's pages on 2026-12-30:
+
+| Question | What Apple's guide says |
+| --- | --- |
+| Email trigger | [iOS 26](https://support.apple.com/guide/shortcuts/communication-triggers-apdd711f9dff/9.0/ios/26): Sender, Subject Contains, Account, Recipient; all that are set must match. The iOS 27 guide lists Email and Message as automations that can run by themselves, without their options |
+| Running without asking | [iOS 27](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/10.0/ios/27): the shortcut's info button → Privacy → Allow Running When Locked. "Run Immediately" is on no page that was read |
+| What an email hands over | Not stated: neither whether it is the body, nor its form. The steps assume Shortcut Input is text or can become text |
+| Mail app, locked iPhone, delay | Not stated for the Email trigger |
 
 ### 5.25 Any bank (Phase 20)
 
