@@ -30,6 +30,7 @@ Status: built on branch `phase-15-accounts` (from `phase-14-polish` plus the spe
 4. Quick add by Back Tap lands in the default account.
 
 ### Open issues
+- Installed on the iPhone 15 on 2026-12-29, in place with `devicectl`, with Phase 14; Rupesh made a backup first. It launched and stayed open; the data was not read or copied, so the totals are for Rupesh to check. The profiles expire on 2027-01-05.
 - Which bank the second account is with. Until sample messages exist, only HDFC messages are read, and other accounts are filled by hand.
 - On an iPhone SE "Savings account" is cut to "Savings acco…" beside its amount.
 
@@ -61,7 +62,7 @@ Status: built on branch `phase-14-polish` (from `phase-13e-fab-keyboard`, whose 
 4. The keyboard over Name and Note at a larger text size.
 
 ### Open issues
-- The installed build expires on 2027-01-02. Installing this branch needs Rupesh's go-ahead, in place with `devicectl` as before.
+- Installed on the iPhone with Phase 15 on 2026-12-29.
 - The open Name/Note field is 36 pt high, and filter chips look the same height as before.
 
 ## Phase 13e: + button and the keyboard (2026-11-06)
