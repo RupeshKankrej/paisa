@@ -2,13 +2,16 @@ import 'package:excel/excel.dart';
 
 import '../../core/period.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
+import '../../domain/balances.dart';
 import '../../domain/budget.dart';
 import '../../domain/models.dart';
 
 /// What a workbook is made from; every list is the whole table.
 typedef WorkbookData = ({
   List<TransactionRow> rows,
+  List<Transfer> transfers,
   List<Category> categories,
   List<Account> accounts,
   Map<int, Map<int, Map<String?, int>>> budgets, // by account, then category
@@ -31,7 +34,8 @@ String workbookFileName(String month, int? salaryDay) {
   return 'Paisa_${_isoDate(period.start)}_${_isoDate(last)}.xlsx';
 }
 
-/// The Expenses, Income and Summary sheets of SPEC 5.10 for one period.
+/// The Expenses, Income and Summary sheets of SPEC 5.10 for one period, and
+/// Transfers when it has any.
 List<int> monthWorkbook(WorkbookData data, String month) {
   final excel = Excel.createExcel();
   final rows = _rowsIn(data, month);
@@ -40,6 +44,10 @@ List<int> monthWorkbook(WorkbookData data, String month) {
   _writeRows(excel['Expenses'], data, rows, TransactionType.debit);
   _writeRows(excel['Income'], data, rows, TransactionType.credit);
   _writeSummary(excel['Summary'], data, month, rows);
+  final transfers = _transfersIn(data, month);
+  if (transfers.isNotEmpty) {
+    _writeTransfers(excel['Transfers'], data, transfers);
+  }
   return excel.encode()!;
 }
 
@@ -50,6 +58,8 @@ List<int> allMonthsWorkbook(WorkbookData data) {
   final months = {
     for (final r in data.rows)
       Period.containing(r.occurredAt, data.salaryDay).key,
+    for (final t in data.transfers)
+      Period.containing(t.occurredAt, data.salaryDay).key,
   }.toList()..sort();
   if (months.isEmpty) {
     excel[first].appendRow([TextCellValue('No transactions')]);
@@ -65,6 +75,12 @@ List<int> allMonthsWorkbook(WorkbookData data) {
     sheet.appendRow([TextCellValue('Income')]);
     _writeRows(sheet, data, rows, TransactionType.credit);
     sheet.appendRow([TextCellValue('')]);
+    final transfers = _transfersIn(data, month);
+    if (transfers.isNotEmpty) {
+      sheet.appendRow([TextCellValue('Transfers')]);
+      _writeTransfers(sheet, data, transfers);
+      sheet.appendRow([TextCellValue('')]);
+    }
     _writeSummary(sheet, data, month, rows);
   }
   return excel.encode()!;
@@ -78,6 +94,33 @@ List<TransactionRow> _rowsIn(WorkbookData data, String month) {
           r.occurredAt.isBefore(period.end))
         r,
   ]..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+}
+
+List<Transfer> _transfersIn(WorkbookData data, String month) =>
+    transfersIn(data.transfers, Period.forMonthKey(month, data.salaryDay))
+      ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+
+/// Apart from expenses and income, as they are neither (SPEC 5.21).
+void _writeTransfers(Sheet sheet, WorkbookData data, List<Transfer> transfers) {
+  final accounts = {for (final a in data.accounts) a.id: a.name};
+  _appendBold(sheet, [
+    for (final title in ['Date', 'Time', 'From', 'To', 'Amount', 'Note'])
+      TextCellValue(title),
+  ]);
+  for (final t in transfers) {
+    final at = t.occurredAt;
+    sheet.appendRow([
+      DateCellValue(year: at.year, month: at.month, day: at.day),
+      TimeCellValue(hour: at.hour, minute: at.minute),
+      TextCellValue(accounts[t.fromAccount] ?? ''),
+      TextCellValue(accounts[t.toAccount] ?? ''),
+      DoubleCellValue(t.amountPaise / 100),
+      TextCellValue(t.note ?? ''),
+    ]);
+    _formatAmountCell(sheet, sheet.maxRows - 1, 4);
+  }
+  sheet.setColumnWidth(2, 36);
+  sheet.setColumnWidth(3, 18);
 }
 
 void _writeRows(
@@ -137,7 +180,10 @@ void _writeSummary(
   String month,
   List<TransactionRow> rows,
 ) {
-  final used = {for (final r in rows) r.accountId};
+  final used = {
+    for (final r in rows) r.accountId,
+    for (final t in _transfersIn(data, month)) ...[t.fromAccount, t.toAccount],
+  };
   final accounts = [
     for (final a in data.accounts)
       if (!a.isArchived || used.contains(a.id)) a,
@@ -175,8 +221,11 @@ void _writeAccountSummary(
   final hasSalary = account.kind == AccountKind.salary;
   if (hasSalary) amountRow('Salary', salary);
   amountRow('Total spent', spent);
+  final transfers = transferTotals(_transfersIn(data, month), account.id);
+  if (transfers.out > 0) amountRow('Transferred out', transfers.out);
+  if (transfers.into > 0) amountRow('Transferred in', transfers.into);
   if (hasSalary) {
-    amountRow('Remaining', salary == null ? null : salary - spent);
+    amountRow('Remaining', leftThisMonth(salary, spent, transfers));
   }
   sheet.appendRow([TextCellValue('')]);
   _appendBold(sheet, [

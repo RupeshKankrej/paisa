@@ -8,9 +8,11 @@ import '../../core/money.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/providers.dart';
+import '../../domain/balances.dart';
 import '../../domain/budget.dart';
 import '../../domain/categories.dart';
 import '../../domain/models.dart';
+import '../expenses/entries.dart';
 import 'category_picker.dart';
 import 'limit_sheet.dart';
 import '../../app/glass.dart';
@@ -99,6 +101,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         });
     final uncategorised = totals[null];
     final over = expenses && salary != null && spent > salary;
+    final left = leftThisMonth(
+      salary,
+      spent,
+      ref.watch(transferTotalsProvider(month)),
+    );
     final captionStyle = Theme.of(context).textTheme.bodySmall;
     return ListView(
       padding: listClearance(context),
@@ -115,20 +122,21 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
             salary: over && filter == null ? salary : null,
           ),
         ),
-        if (expenses && salary != null)
+        if (expenses && salary != null && left != null) ...[
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Text(
-              over
-                  ? 'Over salary by ${Money.format(spent - salary)}'
-                  : '${Money.format(salary - spent)} left of '
-                        '${Money.format(salary)}',
+              left < 0
+                  ? 'Over salary by ${Money.format(-left)}'
+                  : '${Money.format(left)} left of ${Money.format(salary)}',
               textAlign: TextAlign.center,
-              style: over
+              style: left < 0
                   ? captionStyle?.copyWith(color: context.palette.debit)
                   : captionStyle,
             ),
           ),
+          TransferLine(month),
+        ],
         const SizedBox(height: 16),
         Padding(
           padding: const EdgeInsets.only(right: 16),

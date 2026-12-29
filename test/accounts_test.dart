@@ -184,6 +184,7 @@ void main() {
 
     Future<WorkbookData> data() async => (
       rows: await db.select(db.transactions).get(),
+      transfers: await db.select(db.transfers).get(),
       categories: await db.watchCategories().first,
       accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,
@@ -352,7 +353,7 @@ void main() {
       await settle(tester);
       await tab(tester, 'Accounts');
       expect(find.text('Salary account'), findsOneWidget);
-      expect(find.text('₹900.00'), findsOneWidget);
+      expect(find.text('₹900.00'), findsNWidgets(2)); // the total and its row
       expect(find.text('left this month'), findsOneWidget);
       expect(find.textContaining('Hold and drag'), findsNothing);
     });
@@ -383,7 +384,8 @@ void main() {
       expect(find.text('Move 1 transaction?'), findsOneWidget);
       await tap(tester, find.text('Move'));
       expect(find.text('Savings · A/c 1111'), findsOneWidget);
-      expect(find.text('spent this month'), findsNWidgets(2)); // no salary set
+      expect(find.text('spent this month'), findsOneWidget); // no salary set
+      expect(find.text('set balance'), findsOneWidget); // none was given
       final added = (await stored()).last;
       expect(added.kind, AccountKind.savings);
       expect(await accountIds(), [added.id]);
@@ -567,14 +569,16 @@ void main() {
       await pumpApp(tester);
       await tab(tester, 'Accounts');
       expect(switcher.hitTestable(), findsNothing);
-      expect(find.text('₹69,889.00'), findsOneWidget);
-      expect(find.text('₹2,222.00'), findsOneWidget);
+      expect(find.text('₹69,889.00'), findsNWidgets(2)); // the total, too
+      expect(find.text('—'), findsOneWidget); // savings, with no balance yet
       Finder marked(String name) => find.descendant(
         of: find.widgetWithText(ListTile, name),
         matching: find.byIcon(Icons.check_circle),
       );
       expect(marked('Salary account'), findsOneWidget);
       await tap(tester, find.text('Rainy day'));
+      expect(find.text('Theirs'), findsOneWidget, reason: 'its entries');
+      await tap(tester, find.byType(BackButton));
       expect(marked('Rainy day'), findsOneWidget);
       expect(marked('Salary account'), findsNothing);
       await tab(tester, 'Activity');

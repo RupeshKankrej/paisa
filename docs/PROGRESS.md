@@ -1,5 +1,47 @@
 # Progress
 
+## Phase 16: Balances (2026-12-29)
+
+Status: built on branch `phase-16-balances` (from `phase-15-accounts`), not merged, pushed or installed. SPEC 5.21. The iPhone still has the Phase 15 build (schema 7).
+
+### What was built
+- **Data:** schema 8 adds `balance_points` and `transfers` and touches nothing else. Backups from schema 5, 6 and 7 restore.
+- **Balance maths** (`lib/domain/balances.dart`, pure Dart): latest point plus everything after it, computed each time. A row dated up to and including the point's moment is already in it.
+- **Savings accounts:** adding one asks for today's balance. A tap on the Accounts tab makes it current and opens its entries with the balance after each, Transfer and Set balance. Budget shows the balance too. One with no balance shows a dash and asks.
+- **Transfers:** add, edit, delete with Undo. They lower or raise "left this month" on Budget, Summary, the Accounts tab and the widget, on a line of their own, and no spending or income figure.
+- **Mark as transfer** at the top of a bank message's edit sheet, joining the other account's matching row; **Not a transfer** in the transfer's sheet puts the rows back.
+- **Total balance** at the top of the Accounts tab, with its two parts and the name of every account it leaves out.
+- **Parser:** the HDFC UPI credit, and "Avl bal". When the bank's newest figure differs from Paisa's, the account says "bank differs" and its entries offer it.
+- **Duplicate check:** also compares type, bank and account digits, so both messages of an own transfer are kept.
+- **Exports:** a Transfers sheet in Excel, a section in the AI report, both tables in JSON. CSV leaves transfers out, and Settings says so.
+
+### Decisions
+- A transfer keeps the rows it was marked from as JSON, so undoing restores name, category, note and message text.
+- The second message of a marked transfer joins it by itself when it arrives later: same amount, right accounts, within two days, and no conflicting ref.
+- Marking also offers a matching row typed in by hand, as the second bank's account is filled by hand. The match can be unticked.
+- A UPI credit's party goes to the note, as for other messages.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 352 passed, 48 of them new in this phase; 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_7.sql` was written by the Phase 15 build. After the upgrade both accounts show what that build showed on Activity and Budget, and the salary account also on Summary and Analytics.
+- A savings balance worked by hand over two months with salary day 28 matches after every entry (`test/balances_test.dart`).
+- Rendered with invented data: every new screen in light and dark, iPhone SE and 15, normal and 1.35x text. No overflow.
+- The iOS app and widget build for the simulator. They were not run there, so the widget's new text has not been seen.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every Phase 15 figure is as before; the savings account shows a dash and "set balance".
+2. Accounts → the savings account → Set balance: the total at the top is that plus what is left this month.
+3. Transfer from salary to savings: savings goes up, "left this month" goes down by the same, the total stays the same, and Activity's spending does not move.
+4. Edit a bank message that was a transfer → Mark as transfer; then open the transfer → Not a transfer. The row is back as it was.
+5. The next real UPI credit lands in Activity and not in Unparsed messages.
+6. The "Spent and remaining" widget after a transfer: the month's line also says how much moved, and is readable.
+
+### Open issues
+- The UPI credit template was built from the wording noted in the backlog, part of which was cut there; a real one still has to confirm it. The one already in Unparsed is not read again (backlog).
+- No bank but HDFC is read. The second bank's name and sample messages are still needed.
+- The add sheet has no time of day, so a row for earlier today, typed after Set balance, still changes the balance. Set balance again corrects it.
+- A long account name is still cut on the Accounts tab of an iPhone SE.
+
 ## Phase 15: Accounts (2026-12-29)
 
 Status: built on branch `phase-15-accounts` (from `phase-14-polish` plus the spec commit), not merged or pushed. SPEC 5.20. **The first build (9829f26, schema 6) is on the iPhone; the second, with separate accounts (schema 7), is not installed.**

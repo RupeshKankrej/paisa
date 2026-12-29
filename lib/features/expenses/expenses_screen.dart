@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,7 +14,9 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../../domain/row_title.dart';
 import '../budgets/category_picker.dart';
+import '../transfers/transfer_sheet.dart';
 import 'day_bar_chart.dart';
+import 'entries.dart';
 import 'transaction_sheet.dart';
 import '../../app/glass.dart';
 import '../../core/theme/motion.dart';
@@ -46,15 +49,8 @@ class ExpensesScreen extends ConsumerStatefulWidget {
   ConsumerState<ExpensesScreen> createState() => _ExpensesScreenState();
 }
 
-class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
-  // A dismissed row must leave the tree at once, before the database stream
-  // catches up, or Dismissible throws.
-  final _dismissed = <int>{};
-
-  // Its own messenger, because the tab shell's outer Scaffold would otherwise
-  // show the snackbar over this Scaffold's FAB instead of lifting it.
-  final _messenger = GlobalKey<ScaffoldMessengerState>();
-
+class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
+    with EntryDeletion {
   @override
   void initState() {
     super.initState();
@@ -91,16 +87,6 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         );
       });
 
-  Future<void> _delete(TransactionRow row) async {
-    setState(() => _dismissed.add(row.id));
-    final db = ref.read(databaseProvider);
-    await db.deleteTransaction(row.id);
-    if (!mounted) return;
-    showDeletedSnackBar(_messenger.currentState!, db, row, () {
-      if (mounted) setState(() => _dismissed.remove(row.id));
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final categories = {
@@ -116,8 +102,14 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         if (filterMatches(categoryFilter, r.categoryId)) r,
     ];
     final rows = narrowed(transactions.value ?? const []);
+    // Transfers have no type or category, so any filter hides them.
+    final transfers = selected == ExpenseFilter.all && categoryFilter == null
+        ? ref.watch(transfersProvider(month))
+        : const <Transfer>[];
+    // Its own messenger, because the tab shell's outer Scaffold would otherwise
+    // show the snackbar over this Scaffold's FAB instead of lifting it.
     return ScaffoldMessenger(
-      key: _messenger,
+      key: messenger,
       child: Scaffold(
         appBar: floatingTabAppBar(top: context.palette.heroTop),
         extendBodyBehindAppBar: true,
@@ -216,7 +208,8 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                   ),
                 ),
               ],
-              data: (rows) => _list(narrowed(rows), categories, selected),
+              data: (rows) =>
+                  _list(narrowed(rows), transfers, categories, selected),
             ),
           ],
         ),
@@ -226,12 +219,18 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
 
   List<Widget> _list(
     List<TransactionRow> rows,
+    List<Transfer> transfers,
     Map<int, Category> categories,
     ExpenseFilter filter,
   ) {
-    final visible = rows.where(
-      (r) => !_dismissed.contains(r.id) && filter.matches(r.type, r.categoryId),
-    );
+    DateTime at(Object entry) => switch (entry) {
+      final TransactionRow r => r.occurredAt,
+      _ => (entry as Transfer).occurredAt,
+    };
+    final visible = <Object>[
+      ...rows.where((r) => filter.matches(r.type, r.categoryId)),
+      ...transfers,
+    ].where((e) => !isDismissed(e)).toList();
     if (visible.isEmpty) {
       return const [
         Padding(
@@ -240,86 +239,52 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         ),
       ];
     }
-    final days = <List<TransactionRow>>[];
-    for (final row in visible) {
-      if (days.isEmpty ||
-          !DateUtils.isSameDay(days.last.first.occurredAt, row.occurredAt)) {
-        days.add([]);
-      }
-      days.last.add(row);
+    if (transfers.isNotEmpty) {
+      // Rows come sorted; mergeSort keeps their order where times are equal.
+      mergeSort(visible, compare: (a, b) => at(b).compareTo(at(a)));
     }
-    final caption = Theme.of(context).textTheme.bodySmall;
-    var index = 0;
-    return [
-      for (final day in days) ...[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Row(
-            spacing: 8,
-            children: [
-              Expanded(
-                child: Text(dayLabel(day.first.occurredAt), style: caption),
-              ),
-              Text(dayTotal(day), style: caption),
-            ],
+    final account = ref.watch(currentAccountProvider)?.id;
+    return dayCards(
+      context,
+      visible,
+      at: at,
+      keyOf: entryKey,
+      total: (day) => dayTotal([...day.whereType<TransactionRow>()]),
+      tile: (entry) {
+        void delete() => deleteEntry(entry);
+        void open() => switch (entry) {
+          final TransactionRow r => openTransactionSheet(
+            context,
+            ref,
+            r,
+            delete,
           ),
-        ),
-        // One list item per row, not per day: building a busy day's whole card
-        // as it scrolled in dropped frames on the iPhone 15.
-        for (final (i, row) in day.indexed)
-          Card(
-            key: ValueKey(row.id),
-            margin: const EdgeInsets.symmetric(horizontal: 16),
-            // Raised in dark, as in reference 01; light's surface is already
-            // clear of the page.
-            color: Theme.of(context).brightness == Brightness.dark
-                ? context.palette.surfaceRaised
-                : null,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(
-                top: i == 0
-                    ? const Radius.circular(AppRadii.dayCard)
-                    : Radius.zero,
-                bottom: i == day.length - 1
-                    ? const Radius.circular(AppRadii.dayCard)
-                    : Radius.zero,
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (i > 0)
-                  Divider(
-                    color: context.palette.textPrimary.withValues(alpha: 0.06),
-                  ),
-                FadeSlideIn(
-                  index: index++,
-                  child: SwipeToDelete(
-                    key: ValueKey(row.id),
-                    onDismissed: () => _delete(row),
-                    child: TransactionTile(
-                      row: row,
-                      category: categories[row.categoryId],
-                      onTap: () => openTransactionSheet(
-                        context,
-                        ref,
-                        row,
-                        () => _delete(row),
-                      ),
-                      onLongPress: () => openTransactionSheet(
-                        context,
-                        ref,
-                        row,
-                        () => _delete(row),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          _ => openTransferSheet(
+            context,
+            ref,
+            existing: entry as Transfer,
+            onDelete: delete,
           ),
-      ],
-    ];
+        };
+        return SwipeToDelete(
+          key: ValueKey(entryKey(entry)),
+          onDismissed: delete,
+          child: switch (entry) {
+            final TransactionRow r => TransactionTile(
+              row: r,
+              category: categories[r.categoryId],
+              onTap: open,
+              onLongPress: open,
+            ),
+            _ => TransferTile(
+              entry as Transfer,
+              account: account!,
+              onTap: open,
+            ),
+          },
+        );
+      },
+    );
   }
 }
 
@@ -359,28 +324,6 @@ class SwipeToDelete extends StatelessWidget {
   );
 }
 
-void showDeletedSnackBar(
-  ScaffoldMessengerState messenger,
-  AppDatabase db,
-  TransactionRow row,
-  VoidCallback onRestored,
-) => messenger
-  ..clearSnackBars()
-  ..showSnackBar(
-    SnackBar(
-      content: const Text('Deleted'),
-      duration: const Duration(seconds: 5),
-      persist: false, // an action otherwise keeps it up indefinitely
-      action: SnackBarAction(
-        label: 'Undo',
-        onPressed: () async {
-          await db.restoreTransaction(row);
-          onRestored();
-        },
-      ),
-    ),
-  );
-
 const _weekdays = [
   'Monday',
   'Tuesday',
@@ -395,8 +338,10 @@ const _weekdays = [
 String dayLabel(DateTime day) =>
     '${_weekdays[day.weekday - 1]}, ${Period.shortDate(day)}';
 
-/// A day's spend, or its income with a plus when nothing was spent.
+/// A day's spend, or its income with a plus when nothing was spent. Blank for a
+/// day with only transfers.
 String dayTotal(List<TransactionRow> rows) {
+  if (rows.isEmpty) return '';
   final spent = sumPaise(spendOf(rows).values);
   if (spent > 0) return Money.short(spent);
   return '+${Money.short(sumPaise(rows.map((r) => r.amountPaise)))}';
@@ -409,8 +354,11 @@ class TransactionTile extends StatelessWidget {
     required this.category,
     required this.onTap,
     required this.onLongPress,
+    this.under,
   });
 
+  /// A small line below the amount.
+  final String? under;
   final TransactionRow row;
   final Category? category;
   final VoidCallback onTap;
@@ -459,9 +407,12 @@ class TransactionTile extends StatelessWidget {
               ),
           ],
         ),
-        amounts: Text(
-          '${credit ? '+' : ''}${Money.short(row.amountPaise)}',
-          style: credit ? text.copyWith(color: palette.income) : text,
+        amounts: AmountOver(
+          Text(
+            '${credit ? '+' : ''}${Money.short(row.amountPaise)}',
+            style: credit ? text.copyWith(color: palette.income) : text,
+          ),
+          under: under,
         ),
       ),
       onTap: onTap,

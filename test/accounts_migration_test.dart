@@ -15,6 +15,7 @@ import 'package:paisa/app/router.dart';
 import 'package:paisa/app/shell_widgets.dart';
 import 'package:paisa/data/database.dart';
 import 'package:paisa/data/providers.dart';
+import 'package:paisa/domain/budget.dart' show sumPaise;
 import 'package:paisa/domain/models.dart';
 import 'package:paisa/features/settings/data_transfer.dart';
 import 'package:paisa/main.dart';
@@ -24,6 +25,26 @@ final _schema5 = File('test/fixtures/schema_5.sql').readAsStringSync();
 
 /// The same after the first Phase 15 build, with a savings account added.
 final _schema6 = File('test/fixtures/schema_6.sql').readAsStringSync();
+
+/// After the build with separate accounts, which is on the iPhone.
+final _schema7 = File('test/fixtures/schema_7.sql').readAsStringSync();
+
+/// What that build showed for its savings account. Recorded by running it.
+const _savingsBefore = <String, List<String>>{
+  'Activity 2026-11': [
+    '₹1,665.00',
+    '₹888',
+    '+₹555',
+    '+₹555',
+    '₹888',
+    '₹888',
+    '₹777',
+    '₹777',
+  ],
+  'Budget 2026-11': ['₹1,665.00', '₹4,223.00 left', 'of ₹5,000.00'],
+  'Activity 2026-10': ['₹666.00', '₹666', '₹666', '₹666'],
+  'Budget 2026-10': ['₹666.00', '₹5,000.00 left', 'of ₹5,000.00'],
+};
 
 /// Every amount the Phase 14 app (schema 5) showed for that database on each
 /// tab, for November and then October 2026. Recorded by running this test on it.
@@ -285,6 +306,55 @@ void main() {
     }
   });
 
+  // The phone has schema 7.
+  for (final (account, before) in [(1, _before), (2, _savingsBefore)]) {
+    testWidgets('from schema 7, account $account shows what it did', (
+      tester,
+    ) async {
+      final v7 = opened(_schema7);
+      addTearDown(v7.close);
+      await v7.setCurrentAccount(account);
+      final seen = await amountsOf(tester, v7);
+      for (final tab in before.keys) {
+        expect(seen[tab], before[tab], reason: tab);
+      }
+    });
+  }
+
+  test('schema 7 to 8 adds empty tables and changes no row', () async {
+    final v7 = opened(_schema7);
+    addTearDown(v7.close);
+    expect(await v7.select(v7.balancePoints).get(), isEmpty);
+    expect(await v7.select(v7.transfers).get(), isEmpty);
+    final rows = await v7.select(v7.transactions).get();
+    expect(rows.map((r) => r.accountId), [
+      for (var i = 0; i < 10; i++) 1,
+      for (var i = 0; i < 4; i++) 2,
+    ]);
+    // 3 debits less a credit; the first account's sums are in _before.
+    expect(
+      sumPaise(rows.where((r) => r.accountId == 2).map((r) => r.effect)),
+      -(77700 + 88800 + 66600) + 55500,
+    );
+    expect(await v7.watchSalaryAmounts().first, {
+      1: {null: 10000000, '2026-11': 3000000},
+    });
+    expect((await v7.watchBudgetAmounts().first)[2], {
+      2: {null: 500000},
+    });
+    // They take rows, with their links.
+    await v7.setBalance(2, 1, DateTime(2026));
+    await v7.addTransfer(
+      TransfersCompanion.insert(
+        fromAccount: 1,
+        toAccount: 2,
+        amountPaise: 1,
+        occurredAt: DateTime(2026),
+      ),
+    );
+    expect(await v7.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+  });
+
   group('schema 6 to 7: salary and limits go to', () {
     Future<void> expectOwner(String change, int owner) async {
       final v6 = opened('$_schema6\n$change');
@@ -362,7 +432,7 @@ void main() {
     expect(await empty.defaultAccountId(), account.id);
   });
 
-  for (final (version, sql) in [(5, _schema5), (6, _schema6)]) {
+  for (final (version, sql) in [(5, _schema5), (6, _schema6), (7, _schema7)]) {
     test(
       'a schema $version backup restores over accounts made since',
       () async {
@@ -389,6 +459,15 @@ void main() {
         await live.setDefaultAccount(savings);
         await live.setCurrentAccount(savings);
         await live.setBudget(savings, 1, null, 5);
+        await live.setBalance(savings, 100, DateTime(2026));
+        await live.addTransfer(
+          TransfersCompanion.insert(
+            fromAccount: 1,
+            toAccount: savings,
+            amountPaise: 1,
+            occurredAt: DateTime(2026),
+          ),
+        );
         final work = '${dir.path}/work.sqlite';
         final count = version == 5 ? 10 : 14;
         expect(await prepareRestore(backup, work, live.schemaVersion), count);
@@ -396,7 +475,12 @@ void main() {
         if (version == 5) await expectUpgraded(live);
         expect(await live.watchCurrentAccountId().first, isNull);
         expect((await live.watchSalaryAmounts().first).keys, [1]);
-        expect((await live.watchBudgetAmounts().first).keys, [1]);
+        expect(
+          (await live.watchBudgetAmounts().first).keys,
+          version == 7 ? [1, 2] : [1],
+        );
+        expect(await live.select(live.transfers).get(), isEmpty);
+        expect(await live.select(live.balancePoints).get(), isEmpty);
         expect(
           await live.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,

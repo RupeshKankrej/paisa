@@ -32,6 +32,7 @@ void main() {
       'spent_paise': 12000,
       'salary_paise': 10000,
       'remaining_paise': -2000,
+      'transfers_paise': 0,
       'top_categories': [
         {'name': 'Uncategorised', 'color': 0xFF9E9E9E, 'spent_paise': 5000},
       ],
@@ -39,6 +40,22 @@ void main() {
       'quick_categories': <Object>[],
       'updated_at': '2026-10-31T12:00:00.000Z',
     });
+  });
+
+  test('transfers lower what is left, and are not spending', () {
+    final json = jsonDecode(
+      widgetSummaryJson(
+        month: '2026-10',
+        spend: {null: 1000},
+        salary: 10000,
+        categories: const {},
+        now: DateTime(2026, 10, 31),
+        transfers: (into: 500, out: 3000),
+      ),
+    ) as Map<String, dynamic>;
+    expect(json['spent_paise'], 1000);
+    expect(json['remaining_paise'], 6500);
+    expect(json['transfers_paise'], -2500);
   });
 
   test('no salary leaves salary and remaining null, not a false negative', () {

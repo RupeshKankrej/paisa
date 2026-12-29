@@ -7,15 +7,21 @@ import '../../core/money.dart';
 import '../../core/period.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/accounts.dart';
+import '../../domain/balances.dart';
 import '../../domain/budget.dart';
+import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
+import '../transfers/transfer_sheet.dart';
 import 'account_edit_sheet.dart';
+import 'savings_screen.dart';
 
-/// The Accounts tab (SPEC 5.20), the only place with every account. A tap makes
-/// one current, which is what the other tabs show. Its figures are for the
-/// current month, whatever month those are on.
+/// The Accounts tab (SPEC 5.20, 5.21), the only place with every account and
+/// the total they add up to. A tap makes one current, which is what the other
+/// tabs show, and opens a savings account's entries. What is left is for the
+/// current month, whatever month those tabs are on.
 class AccountsScreen extends ConsumerStatefulWidget {
   const AccountsScreen({super.key});
 
@@ -74,14 +80,43 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     final archived = all.where((a) => a.isArchived);
     final salaries = ref.watch(everySalaryProvider).value ?? const {};
     final current = ref.watch(currentAccountProvider);
+    final transfers = transfersIn(
+      ref.watch(everyTransferProvider).value ?? const [],
+      Period.forMonthKey(month, ref.watch(salaryDayProvider).value),
+    );
+    final ledgers = {
+      for (final a in all)
+        if (a.kind == AccountKind.savings)
+          a.id: ref.watch(ledgerProvider(a.id)),
+    };
+    // A total of only some of the accounts would jump as the rest load.
+    if (ledgers.values.contains(null)) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    int spentIn(Account a) => sumPaise(spendOf(rowsOf(rows, a.id)).values);
+    int? figure(Account a) => a.kind == AccountKind.savings
+        ? ledgers[a.id]!.balance
+        : leftThisMonth(
+            resolveAmount(salaryOf(a, salaries), month),
+            spentIn(a),
+            transferTotals(transfers, a.id),
+          );
     Widget tile(Account a) {
-      final salary = resolveAmount(salaryOf(a, salaries), month);
-      final spent = sumPaise(spendOf(rowsOf(rows, a.id)).values);
+      final paise = figure(a);
+      final savings = a.kind == AccountKind.savings;
       return _AccountTile(
         account: a,
         current: all.length < 2 ? null : a.id == current?.id,
-        paise: salary == null ? spent : salary - spent,
-        caption: salary == null ? 'spent this month' : 'left this month',
+        paise: paise ?? (savings ? null : spentIn(a)),
+        caption: savings
+            ? ledgers[a.id]!.bank != null
+                  ? 'bank differs'
+                  : paise == null
+                  ? 'set balance'
+                  : 'balance'
+            : paise == null
+            ? 'spent this month'
+            : 'left this month',
       );
     }
 
@@ -91,6 +126,31 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     return ListView(
       padding: listClearance(context).copyWith(top: 8),
       children: [
+        _Total(
+          CombinedTotal([
+            for (final a in all)
+              (
+                name: a.name,
+                kind: a.kind,
+                isArchived: a.isArchived,
+                paise: figure(a),
+              ),
+          ]),
+        ),
+        if (accounts.length > 1)
+          Center(
+            child: ActionChip(
+              avatar: const Icon(Icons.sync_alt, size: 18),
+              label: const Text('Transfer'),
+              onPressed: () => openTransferSheet(
+                context,
+                ref,
+                from: accounts.first.id,
+                to: accounts[1].id,
+              ),
+            ),
+          ),
+        const SizedBox(height: 16),
         Card(
           margin: const EdgeInsets.symmetric(horizontal: 16),
           child: Column(
@@ -138,6 +198,49 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
   }
 }
 
+/// Everything the accounts come to, what it is made of and what it leaves out.
+class _Total extends StatelessWidget {
+  const _Total(this.sum);
+
+  final CombinedTotal sum;
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = Theme.of(context).textTheme.bodySmall;
+    final CombinedTotal(:total, :savings, :left, :leftOut) = sum;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
+        spacing: 2,
+        children: [
+          Text('Total balance', style: caption),
+          if (total != null)
+            HeroAmount(total)
+          else
+            Text('—', style: Theme.of(context).textTheme.displayLarge),
+          if (total != null)
+            Text(
+              [
+                if (savings != null) '${Money.format(savings)} in savings',
+                if (left != null) '${Money.format(left)} left this month',
+              ].join(' + '),
+              key: const Key('total-parts'),
+              textAlign: TextAlign.center,
+              style: caption,
+            ),
+          if (leftOut.isNotEmpty)
+            Text(
+              'Not counted: ${leftOut.join(', ')}',
+              key: const Key('total-left-out'),
+              textAlign: TextAlign.center,
+              style: caption,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AccountTile extends ConsumerWidget {
   const _AccountTile({
     required this.account,
@@ -150,18 +253,22 @@ class _AccountTile extends ConsumerWidget {
 
   /// Whether the other tabs show it; null with nothing to choose between.
   final bool? current;
-  final int paise;
+
+  /// Null for a savings account whose balance is not known.
+  final int? paise;
   final String caption;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = this.current;
+    final savings = account.kind == AccountKind.savings;
     void edit() => showAccountSheet(context, existing: account);
     final small = Theme.of(context).textTheme.bodySmall;
     final name = Text(
       account.name,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
     );
     final detail = Text(
       accountDetail(account.kind, account.last4),
@@ -169,19 +276,22 @@ class _AccountTile extends ConsumerWidget {
       overflow: TextOverflow.ellipsis,
       style: small,
     );
+    final paise = this.paise;
     final amount = Text(
-      Money.format(paise),
+      paise == null ? '—' : Money.format(paise),
       style: TextStyle(
         fontSize: 15,
         fontWeight: FontWeight.w500,
-        color: paise < 0 ? context.palette.debit : context.palette.textPrimary,
+        color: (paise ?? 0) < 0
+            ? context.palette.debit
+            : context.palette.textPrimary,
       ),
     );
     final when = Text(caption, style: small);
     return ListTile(
       // Tight, so a name has room beside its amount and the pencil.
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
-      horizontalTitleGap: 12,
+      horizontalTitleGap: 8,
       selected: current ?? false,
       selectedColor: context.palette.textPrimary,
       selectedTileColor: context.palette.surfaceRaised,
@@ -247,11 +357,18 @@ class _AccountTile extends ConsumerWidget {
                 ),
               ],
             ),
-      onTap: current == null
+      onTap: current == null && !savings
           ? edit
           : () {
               HapticFeedback.selectionClick();
               ref.read(databaseProvider).setCurrentAccount(account.id);
+              if (!savings) return;
+              // Over the tab bar, as a page of its own.
+              Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SavingsScreen(account.id),
+                ),
+              );
             },
     );
   }

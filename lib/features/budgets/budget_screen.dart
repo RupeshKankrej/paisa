@@ -10,8 +10,11 @@ import '../../core/month_key.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/providers.dart';
+import '../../domain/balances.dart';
 import '../../domain/budget.dart';
 import '../../domain/models.dart';
+import '../expenses/entries.dart';
+import '../settings/savings_screen.dart';
 import 'category_picker.dart';
 import 'limit_sheet.dart';
 import '../../app/glass.dart';
@@ -88,6 +91,17 @@ class BudgetScreen extends ConsumerWidget {
             spent: sumPaise(spend.values),
           ),
         ),
+        if (resolveAmount(
+              ref.watch(salaryAmountsProvider).value ?? const {},
+              month,
+            ) !=
+            null)
+          Padding(
+            padding: const EdgeInsets.only(
+              top: 12,
+            ), // clear of the ring's stroke
+            child: TransferLine(month),
+          ),
         const SizedBox(height: 24),
         if (limits.isEmpty)
           Padding(
@@ -141,7 +155,7 @@ class BudgetScreen extends ConsumerWidget {
 
 /// The ring is the part of the salary left. Tapping the salary sets that
 /// period's override (SPEC 5.5). A savings account has no salary, so its ring
-/// only holds what was spent (SPEC 5.20).
+/// holds its balance, which no month changes, over what was spent (SPEC 5.21).
 class _SalaryRing extends ConsumerWidget {
   const _SalaryRing({required this.account, required this.spent});
 
@@ -177,12 +191,35 @@ class _SalaryRing extends ConsumerWidget {
     }
   }
 
+  Widget _balance(BuildContext context, WidgetRef ref) {
+    final ledger = ref.watch(ledgerProvider(account!.id));
+    if (ledger == null) return const SizedBox.shrink();
+    final balance = ledger.balance;
+    return balance == null
+        ? TextButton(
+            onPressed: () => askForBalance(context, ref, ledger),
+            child: const Text('Set balance'),
+          )
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            child: CountUpMoney(
+              balance,
+              style: Theme.of(context).textTheme.displaySmall
+                  ?.copyWith(color: balance < 0 ? context.palette.debit : null),
+            ),
+          );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final month = ref.watch(selectedMonthProvider);
     final amounts = ref.watch(salaryAmountsProvider).value ?? const {};
     final salary = resolveAmount(amounts, month);
-    final remaining = salary == null ? null : salary - spent;
+    final remaining = leftThisMonth(
+      salary,
+      spent,
+      ref.watch(transferTotalsProvider(month)),
+    );
     final over = remaining != null && remaining < 0;
     final savings = account?.kind == AccountKind.savings;
     final caption = Theme.of(context).textTheme.bodySmall;
@@ -215,6 +252,10 @@ class _SalaryRing extends ConsumerWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (savings) ...[
+                    Text('Balance today', style: caption),
+                    _balance(context, ref),
+                  ],
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: MonthPicker(prefix: savings ? 'Spent' : 'Left'),
@@ -224,7 +265,7 @@ class _SalaryRing extends ConsumerWidget {
                     child: savings
                         ? CountUpMoney(
                             spent,
-                            style: Theme.of(context).textTheme.displaySmall,
+                            style: Theme.of(context).textTheme.bodyLarge,
                           )
                         : remaining == null
                         ? Text(

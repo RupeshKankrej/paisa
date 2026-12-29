@@ -74,7 +74,7 @@ class _AmountDialogState extends State<_AmountDialog> {
                   labelText: field.label,
                   prefixText: '₹',
                   helperText: field.helper,
-                  helperMaxLines: 2,
+                  helperMaxLines: 4,
                 ),
                 validator: (text) =>
                     text!.trim().isEmpty || Money.tryParse(text) != null

@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/glass.dart';
+import '../../core/money.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/accounts.dart';
 import '../../domain/categories.dart';
@@ -30,6 +32,7 @@ class _AccountSheet extends ConsumerStatefulWidget {
 
 class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
   late final _last4 = TextEditingController(text: widget.existing?.last4);
+  final _balance = TextEditingController();
   late var _kind = widget.existing?.kind ?? AccountKind.savings;
   var _busy = false; // a second tap during the pop would close the page below
 
@@ -46,7 +49,15 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
   @override
   void dispose() {
     _last4.dispose();
+    _balance.dispose();
     super.dispose();
+  }
+
+  /// SPEC 5.21: a savings account counts from a balance the user gives.
+  bool get _asksBalance {
+    if (_kind != AccountKind.savings) return false;
+    final id = widget.existing?.id;
+    return id == null || ref.read(ledgerProvider(id))?.balance == null;
   }
 
   // The kind's own emoji and colour follow it, unless the user picked others.
@@ -96,6 +107,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
       color: color,
       last4: last4,
       moveRows: move,
+      balance: _asksBalance ? Money.tryParse(_balance.text) : null,
     );
     return true;
   }
@@ -127,7 +139,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
 
   Future<bool> _delete(AppDatabase db, Account account) async {
     // A message can have arrived since the button was drawn.
-    if (await db.countAccountTransactions(account.id) > 0) return false;
+    if (await db.countAccountEntries(account.id) > 0) return false;
     await db.deleteAccount(account.id);
     return true;
   }
@@ -141,6 +153,8 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
     ];
     final taken = nameTaken(others.map((a) => a.name), name.text);
     final digits = _last4.text;
+    final balance = _balance.text.trim();
+    if (existing != null) ref.watch(ledgerProvider(existing.id));
     final sameDigits = others
         .where((a) => a.last4 == digits && sameBank(a.bank, existing?.bank))
         .firstOrNull;
@@ -149,6 +163,7 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
         !taken &&
         (digits.isEmpty || digits.length == 4) &&
         sameDigits == null &&
+        (!_asksBalance || balance.isEmpty || Money.tryParse(balance) != null) &&
         !_busy;
     final caption = Theme.of(context).textTheme.bodySmall;
     return SafeArea(
@@ -182,7 +197,10 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
                       AccountKind.salary,
                       'Works month to month against a salary.',
                     ),
-                    (AccountKind.savings, 'Money set aside, with no salary.'),
+                    (
+                      AccountKind.savings,
+                      'Keeps a running balance that never resets.',
+                    ),
                   ])
                     _KindTile(
                       label: kindLabel(kind),
@@ -218,6 +236,33 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
                 onTap: closeEmojiKeyboard,
                 onChanged: (_) => setState(() {}),
               ),
+              if (_asksBalance)
+                TextField(
+                  key: const Key('account-balance'),
+                  controller: _balance,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')),
+                  ],
+                  decoration: InputDecoration(
+                    hintText: 'Balance today',
+                    prefixText: '₹',
+                    helperText:
+                        'What it holds now. Paisa counts from there. Left '
+                        'blank, no balance is shown until you set one.',
+                    helperMaxLines: 3,
+                    filled: true,
+                    fillColor: context.palette.surfaceRaised,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.chip),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onTap: closeEmojiKeyboard,
+                  onChanged: (_) => setState(() {}),
+                ),
               Row(
                 spacing: 8,
                 children: [
@@ -260,9 +305,14 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
 
   /// Archive with transactions, Delete without, neither for the default.
   List<Widget>? _removal(Account account) {
-    final used = (ref.watch(everyAccountProvider).value ?? const []).any(
-      (r) => r.accountId == account.id,
-    );
+    final used =
+        (ref.watch(everyAccountProvider).value ?? const []).any(
+          (r) => r.accountId == account.id,
+        ) ||
+        transfersOf(
+          ref.watch(everyTransferProvider).value ?? const [],
+          account.id,
+        ).isNotEmpty;
     if (ref.watch(defaultAccountIdProvider).value == account.id) return null;
     final (label, action) = account.isArchived
         ? ('Unarchive', (AppDatabase db) => _setArchived(db, account, false))

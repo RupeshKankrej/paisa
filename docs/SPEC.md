@@ -95,9 +95,11 @@ paisa/
 | `salary` | id, account\_id, month (nullable), amount\_paise | Same override pattern as budgets. Salary accounts only |
 | `accounts` | id, name, kind (salary/savings), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived | Phase 15 (5.20). The default account's id is the `default_account` setting, the one the tabs show `current_account` |
 | `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
+| `balance_points` | id, account\_id, at, amount\_paise | Phase 16 (5.21). What an account held at a moment; balances are computed from these, never stored |
+| `transfers` | id, from\_account, to\_account, amount\_paise, occurred\_at, note, from\_message, to\_message | Phase 16 (5.21). Never in `transactions`, so no total picks them up. The two message columns hold the transaction rows a transfer was marked from, as JSON, to put them back |
 | `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed) | Dedup store: fingerprint = SHA-256 of normalised raw text; also keeps `ref_no` when present |
 
-`month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise. A credit from the tracked account is **income**; a debit is an **expense**. Transfers between own accounts arrive in Phase 16 (5.21); until then the user can delete them.
+`month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise. A credit from the tracked account is **income**; a debit is an **expense**. A transfer between own accounts is neither (5.21).
 
 ### 3.3 Shared files in the App Group
 
@@ -105,7 +107,7 @@ paisa/
 | --- | --- | --- | --- |
 | `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense |
 | `categories.json` | Flutter app | `AddExpenseIntent` | `[{"id": 3, "name": "Food", "emoji": "🍔", "type": "expense"}, …]` in the user's sort order, archived ones left out; rewritten whenever categories change and on every launch |
-| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account |
+| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "transfers_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account. Remaining counts transfers (5.21); `transfers_paise` is their net, negative when more went out |
 
 The SQLite file itself stays private to the app in v1; the widget never opens the database.
 
@@ -157,10 +159,13 @@ Build in this order. Phase 0 is a spike that de-risks the only part we cannot co
 | --- | --- | --- |
 | HDFC UPI debit | `Sent Rs.(?<amount>[\d,]+\.?\d*)` · `From HDFC Bank A/C \*(?<last4>\d{4})` · `To (?<party>.+)` · `On (?<date>\d{2}/\d{2}/\d{2})` · `Ref (?<ref>\d+)` | `Sent Rs.120.00 From HDFC Bank A/C *4321 To SAMPLE ENTERPRISES On 30/10/26 Ref 600000000001` |
 | HDFC credit | `INR (?<amount>[\d,]+\.?\d*) deposited in HDFC Bank A/c XX(?<last4>\d{4}) on (?<date>\d{2}-[A-Z]{3}-\d{2}) for (?<party>.+?)\.Avl bal` | `Update! INR 1,23,456.00 deposited in HDFC Bank A/c XX4321 on 28-OCT-26 for NEFT Cr-BANK0000001-DEMO PAY PRIVATE LIMITED-SAMPLE PERSONS-BANKN00000000001.Avl bal INR 2,34,567.89.` |
+| HDFC UPI credit | `Rs.(?<amount>[\d,]+\.?\d*) credited to HDFC Bank A/c XX(?<last4>\d{4}) on (?<date>\d{2}-\d{2}-\d{2}) from VPA (?<party>.+?) \(UPI (?<ref>\d+)\)` | Invented values: `Credit Alert! Rs.2,500.50 credited to HDFC Bank A/c XX1111 on 31-10-26 from VPA sample.person@okbank (UPI 600000000123)` |
+
+A template may also name a `balance` group, the "Avl bal" some messages carry; 5.21 says what it is used for. A balance that is missing or unreadable never fails the message.
 
 Date formats to support: `DD/MM/YY`, `DD-MMM-YY`, `DD-MM-YY`. Two-digit years map to 20YY. Amount strips commas and converts to paise. For credits, `party` keeps the whole NEFT/IMPS descriptor; the row title shows the first 40 characters.
 
-**Dedup.** Fingerprint is the primary key. As a second guard, if a new transaction has the same `ref_no`, `amount_paise` and `occurred_at` date as an existing one, treat it as a duplicate. Manual expenses are never deduped. The last processed `received_at` is stored in settings so the inbox reader can also skip stale lines if the file is ever replayed.
+**Dedup.** Fingerprint is the primary key. As a second guard, if a new transaction has the same `ref_no`, `amount_paise`, `occurred_at` date, type, bank and account digits as an existing one, or as a message a transfer holds, treat it as a duplicate. Type and digits count because a transfer between two own accounts brings two messages with one ref, and both must be kept (Phase 16). Manual expenses are never deduped. The last processed `received_at` is stored in settings so the inbox reader can also skip stale lines if the file is ever replayed.
 
 **Other banks later.** Adding a bank = adding a template file in `domain/parser/templates/<bank>.dart` plus golden tests; no UI change.
 
@@ -229,13 +234,14 @@ Workbook layout:
 | --- | --- |
 | `Expenses` | One row per debit: Date, Time, Counterparty, Category (or "Uncategorised"), Amount (₹, number format with Indian grouping), Source (SMS/Manual), Note, Ref no. Sorted by date. A bold total row at the bottom |
 | `Income` | Same columns for credits |
-| `Summary` | Salary for the month, total spent, remaining, then one row per category: Limit, Spent, Remaining, % used |
+| `Transfers` | Only when the month has any (5.21): Date, Time, From, To, Amount, Note. In neither of the sheets above |
+| `Summary` | Salary for the month, total spent, transferred out and in when there were any, remaining, then one row per category: Limit, Spent, Remaining, % used |
 
 File name: `Paisa_<YYYY-MM>.xlsx` (or `Paisa_<start>_<end>.xlsx` when the period is salary-day based, see 5.11). Amounts are written as numbers, not strings, so Excel can sum them. A "Export all months" option writes one workbook with a sheet per month.
 
-**CSV (Rupesh, Phase 12).** Export and import use the Quanto columns: Date (`DD/MM/YYYY`), Amount (thousands grouping, two decimals), Category, Name, Account, Type (`Expense`/`Income`). Import previews before writing, creates missing categories by type, saves rows as `source = manual`, and skips rows already present (same day, amount, type and name, counted, so identical rows in one file are kept and a repeat import adds nothing).
+**CSV (Rupesh, Phase 12).** Export and import use the Quanto columns: Date (`DD/MM/YYYY`), Amount (thousands grouping, two decimals), Category, Name, Account, Type (`Expense`/`Income`). Import previews before writing, creates missing categories by type, saves rows as `source = manual`, and skips rows already present (same day, amount, type and name, counted, so identical rows in one file are kept and a repeat import adds nothing). **Transfers are left out of the CSV** (Phase 16): the format has only Expense and Income, and writing them as either would turn them into spending or income in whatever reads the file, Paisa's own import included. Settings says so under the exports. A row marked as a transfer still counts as present, so importing an older CSV does not bring it back as spending.
 
-**Export for AI (Rupesh, Phase 12).** A Markdown file to give to any AI assistant: instructions, definitions, per-period totals, per-category spend against limits, then every transaction. Raw SMS text, ref numbers and account numbers are left out.
+**Export for AI (Rupesh, Phase 12).** A Markdown file to give to any AI assistant: instructions, definitions, per-period totals, per-category spend against limits, then every transaction, then transfers between own accounts on their own. Raw SMS text, ref numbers and account numbers are left out.
 
 ### 5.11 Month boundary: calendar or salary day
 
@@ -403,21 +409,27 @@ Agreed with Rupesh on 2026-12-29, with a sketch of the Accounts tab. Changed the
 
 **One account at a time.** The app has one current account, remembered across launches and starting on the default. Activity, Summary, Budget and Analytics show only that account: rows, totals, charts, the calendar and its day sheet, the uncategorised count, and recent names and notes. No view on those tabs mixes accounts. With two or more accounts the top bar of each names the current one and switches it. The category list, month boundary, selected month and category filter are shared.
 
-**Salary and limits** belong to one account. Each salary account has its own salary, limits and "left this month"; Settings → Salary edits the current one's. A savings account has no salary: its Budget tab shows what was spent this month and its own optional limits, with no cap and no "left of" or "Over salary" line. The widget shows the default account.
+**Salary and limits** belong to one account. Each salary account has its own salary, limits and "left this month"; Settings → Salary edits the current one's. A savings account has no salary: its Budget tab shows its balance (5.21), what was spent this month and its own optional limits, with no cap and no "left of" or "Over salary" line. The widget shows the default account.
 
-**Accounts tab.** The only place listing every account: emoji, name, kind and last 4 digits. Until Phase 16 a salary account shows what is left this month and a savings account what was spent this month. Tap to make it current, which is marked; the pencil edits; hold and drag to reorder. An account with transactions can be archived, not deleted; the default account can be neither. An archived account can still be tapped to look at its rows.
+**Accounts tab.** The only place listing every account: emoji, name, kind and last 4 digits. A salary account shows what is left this month, or what was spent when no salary is set, and a savings account its balance (5.21). Tap to make it current, which is marked, and to open a savings account's entries; the pencil edits; hold and drag to reorder. An account with transactions or transfers can be archived, not deleted; the default account can be neither. An archived account can still be tapped to look at its rows.
 
 **Exports.** CSV, Excel and the AI report carry the account's name (never its digits in the AI report); JSON and backup carry the table. Excel's month Summary and the AI report keep each account's salary, limits and spending apart. CSV import matches accounts by name and puts unknown ones in the default account.
 
 ### 5.21 Balances, transfers and the combined total (Phase 16)
 
-**Balance.** `balance_points`: account\_id, at, amount\_paise. A savings account's balance is its latest point plus credits, less debits, plus and less transfers after that point. It is always computed, never stored, so editing or deleting an old row corrects it. Adding a savings account asks for today's balance, the first point. **Set balance** adds another when the bank disagrees.
+**Balance.** `balance_points`: account\_id, at, amount\_paise. A savings account's balance is its latest point plus credits, less debits, plus and less transfers after that point. It is always computed, never stored, so editing or deleting an old row corrects it, and no month or salary day resets it. Adding a savings account asks for today's balance, the first point; it can be left blank. **Set balance** adds another when the bank disagrees. An account with no point shows no figure and asks for one.
 
-**Transfers.** `transfers`: id, from\_account, to\_account, amount\_paise, occurred\_at, note. They are a table of their own, so no spending or income figure can pick them up. A bank message can be marked as a transfer; the matching message on the other account, if there is one, is joined to it. A transfer out of a salary account lowers what is left this month, on Budget too, shown on its own line and not as spending; otherwise the combined total would count that money twice. Each account shows only its own side of a transfer (5.20).
+**What a point holds.** Everything dated up to and including its moment, to the second. A row dated before the latest point, or at the same moment, is already in it and does not change the balance; it still counts in its month's spending. Rows after it count, also those dated ahead, as in the month totals. Rows before the first point show no balance.
 
-**Combined total.** The Accounts tab opens with one total: each savings balance, what is left this month in the salary accounts, and investments from Phase 17. The salary part starts again with each period, as it does on Budget, and is labelled "left this month". Below it, each account with its own figure.
+**Entries.** A tap on a savings account makes it current and opens its entries: balance today, Transfer and Set balance, then every row, transfer and balance point by day with the balance after each. Rows edit and swipe-delete with Undo as on Activity; so do balance points.
 
-**Trust.** A balance is only right if every message is read. This phase adds templates for the formats that fail today, starting with the UPI credit in the backlog, and compares the "Avl bal" some messages carry with the computed balance, offering Set balance when they differ.
+**Transfers.** `transfers`: id, from\_account, to\_account, amount\_paise, occurred\_at, note, and the messages it was marked from. They are a table of their own, so no spending or income figure can pick them up; "Income left" on Analytics is income less expenses, so it does not move either. Added from the Accounts tab or a savings account's entries; edited, or deleted with Undo, from either account's list. A transfer out of a salary account lowers what is left this month on Budget, Summary, the Accounts tab and the widget, and one into it raises it. Budget and Summary show it on its own line ("₹20,000.00 transferred out"), and the small widget beside the month; otherwise the combined total would count that money twice. Each account shows only its own side (5.20), in Activity as a plain row, "To Savings account", which any filter hides.
+
+**Marking a message.** The edit sheet of a bank message has Mark as transfer, with two or more accounts. It asks for the other account and offers to join the matching row there: the same amount in the other direction within two days, with the same ref if both have one. That can be a message, a row typed in by hand, or a transfer already entered. The rows leave the transactions and are kept in the transfer, dated when the money left. If the other account's message arrives later, it joins by itself, as it would otherwise count the money twice. A message never joins a hand-typed transfer by itself. **Not a transfer**, in the transfer's sheet, puts the rows back as they were.
+
+**Combined total.** The Accounts tab opens with one total: each savings balance, what is left this month in the salary accounts, and investments from Phase 17. A line under it gives the two parts, the second labelled "left this month", as it starts again with each period, as on Budget. Archived accounts, savings accounts with no balance and salary accounts with no salary are left out and named under the total. With nothing known the total is a dash, not zero. Below it, each account with its own figure.
+
+**Trust.** A balance is only right if every message is read. Phase 16 adds the UPI credit template and compares the newest "Avl bal" in a savings account's messages with the balance computed at that moment. When they differ, the account is marked "bank differs" and its entries offer the bank's figure as a new point at that message's moment. Nothing changes until the user taps it, and setting a balance later settles it. Only messages with the account's own digits are compared.
 
 ### 5.22 Investments (Phase 17)
 

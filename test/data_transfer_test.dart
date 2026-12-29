@@ -219,6 +219,7 @@ void main() {
   group('workbook', () {
     Future<WorkbookData> data({int? salaryDay}) async => (
       rows: await db.select(db.transactions).get(),
+      transfers: await db.select(db.transfers).get(),
       categories: await db.watchCategories().first,
       accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,
@@ -490,6 +491,7 @@ void main() {
 
     final report = aiReport((
       rows: await db.select(db.transactions).get(),
+      transfers: await db.select(db.transfers).get(),
       categories: await db.watchCategories().first,
       accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,

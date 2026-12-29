@@ -16,6 +16,7 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
 import '../settings/account_picker.dart';
+import '../transfers/transfer_sheet.dart';
 import '../../app/glass.dart';
 import '../../app/shell_widgets.dart';
 
@@ -290,6 +291,11 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     widget.onDelete!();
   }
 
+  Future<void> _markAsTransfer() async {
+    final marked = await showMarkTransferSheet(context, widget.existing!);
+    if (marked && mounted) Navigator.of(context).pop();
+  }
+
   Future<void> _save() async {
     final paise = Money.tryParse(_amount);
     if (paise == null || paise == 0) {
@@ -344,6 +350,10 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         if (!a.isArchived || a.id == accountId) a,
     ];
     final account = accounts.where((a) => a.id == accountId).firstOrNull;
+    // Of a bank message, with another account for the money to be in.
+    final canMark =
+        existing?.rawText != null &&
+        accounts.any((a) => a.id != existing!.accountId && !a.isArchived);
     final date = Period.shortDate(_date);
     final hero = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -460,7 +470,21 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                   spacing: 8,
                   children: [
                     _RoundIcon(Icons.refresh, 'Reset', () => setState(_load)),
-                    const Spacer(),
+                    Expanded(
+                      child: Center(
+                        child: canMark
+                            ? TextButton.icon(
+                                icon: const Icon(Icons.sync_alt, size: 18),
+                                label: const Text(
+                                  'Mark as transfer',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onPressed: _markAsTransfer,
+                              )
+                            : null,
+                      ),
+                    ),
                     if (widget.onDelete != null)
                       _RoundIcon(Icons.delete_outline, 'Delete', _delete),
                   ],

@@ -93,15 +93,15 @@ Future<void> _ingestLine(AppDatabase db, String line) async {
   final parsed = parseMessage(normalised, bank);
   if (parsed == null) return log(IngestStatus.failed, rawText: raw);
 
-  if (await _isDuplicate(db, parsed)) {
+  if (await _isDuplicate(db, parsed, bank)) {
     return log(IngestStatus.ignored, refNo: parsed.refNo);
   }
 
   // The SMS has only a date, so the time of day comes from its arrival.
   final at = decoded.receivedAt.toLocal();
-  await db
+  final row = await db
       .into(db.transactions)
-      .insert(
+      .insertReturning(
         TransactionsCompanion.insert(
           type: parsed.type,
           amountPaise: parsed.amountPaise,
@@ -124,6 +124,7 @@ Future<void> _ingestLine(AppDatabase db, String line) async {
           rawText: Value(raw),
         ),
       );
+  await db.joinMarkedTransfer(row);
   await log(IngestStatus.parsed, refNo: parsed.refNo);
 }
 
@@ -204,19 +205,28 @@ Future<Bank?> _matchBank(AppDatabase db, String normalised) async {
   return null;
 }
 
-/// Second guard from SPEC 5.1: same ref, amount and date as an existing row.
-Future<bool> _isDuplicate(AppDatabase db, ParsedMessage parsed) async {
+/// Second guard from SPEC 5.1: same ref, amount and date as an existing row, on
+/// the same account and in the same direction. A transfer between two own
+/// accounts brings two messages with one ref, and both count.
+Future<bool> _isDuplicate(
+  AppDatabase db,
+  ParsedMessage parsed,
+  Bank bank,
+) async {
   final refNo = parsed.refNo;
   if (refNo == null) return false;
   final nextDay = parsed.date.copyWith(day: parsed.date.day + 1);
-  final matches = await db.transactions
-      .count(
-        where: (t) =>
-            t.refNo.equals(refNo) &
-            t.amountPaise.equals(parsed.amountPaise) &
-            t.occurredAt.isBiggerOrEqualValue(parsed.date) &
-            t.occurredAt.isSmallerThanValue(nextDay),
-      )
-      .getSingle();
-  return matches > 0;
+  final sameRef = await (db.select(
+    db.transactions,
+  )..where((t) => t.refNo.equals(refNo))).get();
+  return [...sameRef, ...await db.transferRows()].any(
+    (r) =>
+        r.refNo == refNo &&
+        r.amountPaise == parsed.amountPaise &&
+        r.type == parsed.type &&
+        r.accountLast4 == parsed.accountLast4 &&
+        r.bank == bank &&
+        !r.occurredAt.isBefore(parsed.date) &&
+        r.occurredAt.isBefore(nextDay),
+  );
 }

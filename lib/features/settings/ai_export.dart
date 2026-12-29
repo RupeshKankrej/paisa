@@ -32,7 +32,9 @@ Ask me anything you need to know before drawing a conclusion you are unsure of.
 - Accounts are separate. Salary and limits belong to one account; a savings account
   has no salary. Compare spending only with its own account's salary and limits.
 - Uncategorised rows are real spending that I have not tagged yet.
-- Transfers between my own accounts may appear as expenses or income.
+- Transfers between my own accounts are listed on their own. They are neither
+  spending nor income, but one out of a salary account does lower what is left of
+  that month's salary.
 ''';
 
 String _rupees(int paise) =>
@@ -150,6 +152,29 @@ String aiReport(WorkbookData data, DateTime now) {
     );
   }
   out.writeln('```');
+
+  if (data.transfers.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('## Transfers between my accounts')
+      ..writeln()
+      ..writeln('```csv')
+      ..writeln('date,amount,from,to,note');
+    final transfers = data.transfers.toList()
+      ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+    for (final t in transfers) {
+      out.writeln(
+        [
+          _date(t.occurredAt),
+          _rupees(t.amountPaise),
+          accounts[t.fromAccount] ?? '',
+          accounts[t.toAccount] ?? '',
+          t.note ?? '',
+        ].map(csvField).join(','),
+      );
+    }
+    out.writeln('```');
+  }
   return out.toString();
 }
 

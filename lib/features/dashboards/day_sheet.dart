@@ -8,6 +8,7 @@ import '../../data/database.dart';
 import '../../data/providers.dart';
 import '../../domain/budget.dart';
 import '../../domain/models.dart';
+import '../expenses/entries.dart';
 import '../expenses/expenses_screen.dart';
 import '../expenses/transaction_sheet.dart';
 import '../../app/glass.dart';
@@ -31,22 +32,7 @@ class _DaySheet extends ConsumerStatefulWidget {
   ConsumerState<_DaySheet> createState() => _DaySheetState();
 }
 
-class _DaySheetState extends ConsumerState<_DaySheet> {
-  final _dismissed = <int>{};
-
-  // Its own, as the app's messenger would show the Undo behind this sheet.
-  final _messenger = GlobalKey<ScaffoldMessengerState>();
-
-  Future<void> _delete(TransactionRow row) async {
-    setState(() => _dismissed.add(row.id));
-    final db = ref.read(databaseProvider);
-    await db.deleteTransaction(row.id);
-    if (!mounted) return;
-    showDeletedSnackBar(_messenger.currentState!, db, row, () {
-      if (mounted) setState(() => _dismissed.remove(row.id));
-    });
-  }
-
+class _DaySheetState extends ConsumerState<_DaySheet> with EntryDeletion {
   @override
   Widget build(BuildContext context) {
     final categories = {
@@ -56,15 +42,16 @@ class _DaySheetState extends ConsumerState<_DaySheet> {
     final rows = [
       for (final r in ref.watch(allTransactionsProvider).value ?? const [])
         if (r.type == TransactionType.debit &&
-            !_dismissed.contains(r.id) &&
+            !isDismissed(r) &&
             DateUtils.isSameDay(r.occurredAt, widget.day))
           r as TransactionRow,
     ]..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
     final caption = Theme.of(context).textTheme.bodySmall;
     return FractionallySizedBox(
       heightFactor: 0.9,
+      // Its own, as the app's messenger would show the Undo behind this sheet.
       child: ScaffoldMessenger(
-        key: _messenger,
+        key: messenger,
         child: Scaffold(
           backgroundColor: Colors.transparent,
           body: ListView(
@@ -115,7 +102,7 @@ class _DaySheetState extends ConsumerState<_DaySheet> {
                     for (final row in rows)
                       SwipeToDelete(
                         key: ValueKey(row.id),
-                        onDismissed: () => _delete(row),
+                        onDismissed: () => deleteEntry(row),
                         child: TransactionTile(
                           row: row,
                           category: categories[row.categoryId],
@@ -123,13 +110,13 @@ class _DaySheetState extends ConsumerState<_DaySheet> {
                             context,
                             ref,
                             row,
-                            () => _delete(row),
+                            () => deleteEntry(row),
                           ),
                           onLongPress: () => openTransactionSheet(
                             context,
                             ref,
                             row,
-                            () => _delete(row),
+                            () => deleteEntry(row),
                           ),
                         ),
                       ),

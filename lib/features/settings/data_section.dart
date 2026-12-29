@@ -80,6 +80,7 @@ class DataActions {
 
   Future<WorkbookData> _workbookData() async => (
     rows: await _db.select(_db.transactions).get(),
+    transfers: await _db.select(_db.transfers).get(),
     categories: await _db.watchCategories().first,
     accounts: await _db.watchAccounts().first,
     budgets: await _db.watchBudgetAmounts().first,
@@ -223,4 +224,5 @@ class DataActions {
 }
 
 const csvFormatNote =
-    'CSV uses the Quanto columns. Importing skips rows already in Paisa.';
+    'CSV uses the Quanto columns, which have no transfers, so those are left '
+    'out. Importing skips rows already in Paisa.';

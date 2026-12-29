@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../core/period.dart';
+import '../domain/balances.dart';
 import '../domain/budget.dart';
 import '../domain/dashboards.dart';
 import '../domain/models.dart';
@@ -12,6 +13,7 @@ import '../domain/widget_summary.dart';
 import '../features/ingest/inbox_reader.dart';
 import '../widget/widget_bridge.dart';
 import 'database.dart';
+import 'ledger.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
@@ -152,6 +154,53 @@ final allTransactionsProvider = Provider<AsyncValue<List<TransactionRow>>>(
   (ref) => _ofCurrent(ref, ref.watch(everyAccountProvider)),
 );
 
+/// Every account's transfers.
+final everyTransferProvider = StreamProvider<List<Transfer>>(
+  (ref) => ref.watch(databaseProvider).watchTransfers(),
+);
+
+final _everyBalancePointProvider = StreamProvider<List<BalancePoint>>(
+  (ref) => ref.watch(databaseProvider).watchBalancePoints(),
+);
+
+/// The current account's transfers in a month.
+final transfersProvider = Provider.autoDispose.family<List<Transfer>, String>((
+  ref,
+  month,
+) {
+  final id = ref.watch(currentAccountProvider.select((a) => a?.id));
+  final all = ref.watch(everyTransferProvider).value ?? const [];
+  return transfersIn(
+    transfersOf(all, id),
+    Period.forMonthKey(month, ref.watch(salaryDayProvider).value),
+  );
+});
+
+/// What the current account's transfers moved in a month.
+final transferTotalsProvider = Provider.autoDispose
+    .family<TransferTotals, String>(
+      (ref, month) => transferTotals(
+        ref.watch(transfersProvider(month)),
+        ref.watch(currentAccountProvider)?.id,
+      ),
+    );
+
+/// An account's history and balance, null until loaded.
+final ledgerProvider = Provider.autoDispose.family<Ledger?, int>((ref, id) {
+  final account = ref
+      .watch(accountsProvider)
+      .value
+      ?.where((a) => a.id == id)
+      .firstOrNull;
+  final rows = ref.watch(everyAccountProvider).value;
+  final transfers = ref.watch(everyTransferProvider).value;
+  final points = ref.watch(_everyBalancePointProvider).value;
+  if (account == null || rows == null || transfers == null || points == null) {
+    return null;
+  }
+  return Ledger(account, rows, transfers, points);
+});
+
 final salaryDayProvider = StreamProvider<int?>(
   (ref) => ref.watch(databaseProvider).watchSalaryDay(),
 );
@@ -239,6 +288,7 @@ final widgetSummaryProvider = Provider<String?>((ref) {
   final month = Period.containing(now, salaryDay.value).key;
   final rows = ref.watch(everyAccountMonthProvider(month)).value;
   final salaries = ref.watch(everySalaryProvider).value;
+  final transfers = ref.watch(everyTransferProvider).value;
   final categories = ref.watch(categoriesProvider).value;
   final defaultId = ref.watch(defaultAccountIdProvider).value;
   final account = ref
@@ -248,6 +298,7 @@ final widgetSummaryProvider = Provider<String?>((ref) {
       .firstOrNull;
   if (rows == null ||
       salaries == null ||
+      transfers == null ||
       categories == null ||
       account == null) {
     return null;
@@ -276,6 +327,7 @@ final widgetSummaryProvider = Provider<String?>((ref) {
         (id: c.id, name: c.name, emoji: c.emoji),
     ],
     salary: resolveAmount(salaryOf(account, salaries), month),
+    transfers: transferTotals(transfersIn(transfers, period), account.id),
     categories: {
       for (final c in categories) c.id: (name: c.name, color: c.color),
     },

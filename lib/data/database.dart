@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
@@ -46,6 +48,58 @@ class Accounts extends Table {
   IntColumn get sortOrder => integer()();
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
 }
+
+/// What an account held at a moment (SPEC 5.21). Balances are worked out from
+/// these and never stored.
+class BalancePoints extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().references(Accounts, #id)();
+  DateTimeColumn get at => dateTime()();
+  IntColumn get amountPaise => integer()();
+}
+
+/// Money moved between two accounts, apart from transactions so that no
+/// spending or income figure can pick it up (SPEC 5.21).
+class Transfers extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  @ReferenceName('transfersOut')
+  IntColumn get fromAccount => integer().references(Accounts, #id)();
+  @ReferenceName('transfersIn')
+  IntColumn get toAccount => integer().references(Accounts, #id)();
+  IntColumn get amountPaise => integer()();
+  DateTimeColumn get occurredAt => dateTime()();
+  TextColumn get note => text().nullable()();
+
+  // The transaction row each side was marked from, as JSON, to put it back.
+  TextColumn get fromMessage => text().nullable()();
+  TextColumn get toMessage => text().nullable()();
+}
+
+extension RowEffect on TransactionRow {
+  /// What it adds to its account's balance.
+  int get effect => type == TransactionType.credit ? amountPaise : -amountPaise;
+}
+
+extension TransferRows on Transfer {
+  static TransactionRow? _row(String? json) => json == null
+      ? null
+      : TransactionRow.fromJson(jsonDecode(json) as Map<String, dynamic>);
+
+  /// The rows this transfer was marked from, by side.
+  TransactionRow? get fromRow => _row(fromMessage);
+  TransactionRow? get toRow => _row(toMessage);
+
+  /// What it adds to [account], which is one of its two.
+  int effectOn(int account) =>
+      fromAccount == account ? -amountPaise : amountPaise;
+}
+
+/// What marking a row as a transfer can join it to: a transfer already entered,
+/// or the matching row of the other account.
+typedef TransferMatch = ({Transfer? transfer, TransactionRow? row});
+
+/// How far apart a transfer's two messages can be.
+const _transferWindow = Duration(days: 2);
 
 // COALESCE because SQLite treats NULLs as distinct: allows one default row only.
 @TableIndex.sql(
@@ -109,6 +163,8 @@ class IngestLog extends Table {
     Budgets,
     Salary,
     Transactions,
+    BalancePoints,
+    Transfers,
     IngestLog,
     Settings,
   ],
@@ -118,7 +174,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -179,6 +235,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 5) await moveSmsPartyToNote();
       if (from < 6) await _addFirstAccount();
       if (from < 7) await _giveSalaryAndLimitsAnAccount(m);
+      if (from < 8) {
+        await m.createTable(balancePoints);
+        await m.createTable(transfers);
+      }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -352,6 +412,190 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> restoreTransaction(TransactionRow row) =>
       into(transactions).insert(row);
+
+  Stream<List<Transfer>> watchTransfers() => select(transfers).watch();
+
+  /// In the order they were set.
+  Stream<List<BalancePoint>> watchBalancePoints() => (select(
+    balancePoints,
+  )..orderBy([(p) => OrderingTerm(expression: p.id)])).watch();
+
+  /// Says what [account] holds at [at]; earlier points stay in its history.
+  Future<void> setBalance(int account, int paise, DateTime at) =>
+      into(balancePoints).insert(
+        BalancePointsCompanion.insert(
+          accountId: account,
+          at: at,
+          amountPaise: paise,
+        ),
+      );
+
+  Future<void> deleteBalancePoint(int id) =>
+      (delete(balancePoints)..where((p) => p.id.equals(id))).go();
+
+  Future<void> restoreBalancePoint(BalancePoint point) =>
+      into(balancePoints).insert(point);
+
+  Future<void> addTransfer(TransfersCompanion row) =>
+      into(transfers).insert(row);
+
+  Future<void> updateTransfer(int id, TransfersCompanion changes) =>
+      (update(transfers)..where((t) => t.id.equals(id))).write(changes);
+
+  /// From both accounts, with the messages it was marked from.
+  Future<void> deleteTransfer(int id) =>
+      (delete(transfers)..where((t) => t.id.equals(id))).go();
+
+  Future<void> restoreTransfer(Transfer row) => into(transfers).insert(row);
+
+  /// Every row now held by a transfer instead of the transactions table.
+  Future<List<TransactionRow>> transferRows() async => [
+    for (final t in await select(transfers).get()) ...[?t.fromRow, ?t.toRow],
+  ];
+
+  // Refs settle it when both messages have one.
+  static bool _canPair(TransactionRow a, TransactionRow b) =>
+      a.refNo == null || b.refNo == null || a.refNo == b.refNo;
+
+  static Duration _gap(DateTime a, DateTime b) => a.difference(b).abs();
+
+  /// The nearest transfer [row] could be a missing side of.
+  Future<Transfer?> _openTransfer(
+    TransactionRow row, {
+    int? other,
+    bool marked = false,
+  }) async {
+    final debit = row.type == TransactionType.debit;
+    final found =
+        await (select(transfers)..where(
+              (t) =>
+                  t.amountPaise.equals(row.amountPaise) &
+                  (debit ? t.fromAccount : t.toAccount).equalsNullable(
+                    row.accountId,
+                  ) &
+                  (debit ? t.fromMessage : t.toMessage).isNull(),
+            ))
+            .get();
+    final open = [
+      for (final t in found)
+        if (_gap(t.occurredAt, row.occurredAt) <= _transferWindow &&
+            (other == null || other == (debit ? t.toAccount : t.fromAccount)))
+          if ((debit ? t.toRow : t.fromRow) case final held
+              when held == null ? !marked : _canPair(held, row))
+            t,
+    ];
+    open.sort(
+      (a, b) => _gap(
+        a.occurredAt,
+        row.occurredAt,
+      ).compareTo(_gap(b.occurredAt, row.occurredAt)),
+    );
+    return open.firstOrNull;
+  }
+
+  /// What [row] would be joined to as a transfer with account [other].
+  Future<TransferMatch?> transferMatch(TransactionRow row, int other) async {
+    final transfer = await _openTransfer(row, other: other);
+    if (transfer != null) return (transfer: transfer, row: null);
+    final found =
+        await (select(transactions)..where(
+              (t) =>
+                  t.accountId.equals(other) &
+                  t.type.equalsValue(row.type).not() &
+                  t.amountPaise.equals(row.amountPaise) &
+                  t.occurredAt.isBetweenValues(
+                    row.occurredAt.subtract(_transferWindow),
+                    row.occurredAt.add(_transferWindow),
+                  ),
+            ))
+            .get();
+    // The same ref first, then a bank message, then the nearest in time.
+    int rank(TransactionRow r) => r.refNo != null && r.refNo == row.refNo
+        ? 0
+        : r.source != TransactionSource.manual
+        ? 1
+        : 2;
+    final rows = found.where((r) => _canPair(r, row)).toList()
+      ..sort((a, b) {
+        final byRank = rank(a).compareTo(rank(b));
+        return byRank != 0
+            ? byRank
+            : _gap(
+                a.occurredAt,
+                row.occurredAt,
+              ).compareTo(_gap(b.occurredAt, row.occurredAt));
+      });
+    return rows.isEmpty ? null : (transfer: null, row: rows.first);
+  }
+
+  /// Turns [row] into a transfer with account [other], together with [match].
+  /// The rows leave the transactions and [unmarkTransfer] brings them back.
+  Future<void> markAsTransfer(
+    TransactionRow row,
+    int other, [
+    TransferMatch? match,
+  ]) => transaction(() async {
+    final debit = row.type == TransactionType.debit;
+    final own = row.accountId!;
+    // Dated when the money left, which decides whose month it is.
+    final first = debit ? row : match?.row ?? row;
+    final id =
+        match?.transfer?.id ??
+        await into(transfers).insert(
+          TransfersCompanion.insert(
+            fromAccount: debit ? own : other,
+            toAccount: debit ? other : own,
+            amountPaise: row.amountPaise,
+            occurredAt: first.occurredAt,
+            note: Value(row.counterparty),
+          ),
+        );
+    await _holdRow(id, row);
+    if (match?.row case final matched?) await _holdRow(id, matched);
+  });
+
+  Future<void> _holdRow(int transfer, TransactionRow row) async {
+    await deleteTransaction(row.id);
+    final json = Value(jsonEncode(row.toJson()));
+    await updateTransfer(
+      transfer,
+      row.type == TransactionType.debit
+          ? TransfersCompanion(fromMessage: json)
+          : TransfersCompanion(toMessage: json),
+    );
+  }
+
+  /// A new message can be the other side of a transfer already marked from the
+  /// first one. Left as a row it would count that money twice.
+  Future<void> joinMarkedTransfer(TransactionRow row) async {
+    final transfer = await _openTransfer(row, marked: true);
+    if (transfer != null) await _holdRow(transfer.id, row);
+  }
+
+  /// Puts back the rows [transfer] was marked from, each in the account that
+  /// side has now, and removes the transfer.
+  Future<void> unmarkTransfer(Transfer transfer) => transaction(() async {
+    await deleteTransfer(transfer.id);
+    final known = {for (final c in await select(categories).get()) c.id};
+    for (final (row, account) in [
+      (transfer.fromRow, transfer.fromAccount),
+      (transfer.toRow, transfer.toAccount),
+    ]) {
+      if (row == null) continue;
+      await into(transactions).insert(
+        row
+            .toCompanion(false)
+            .copyWith(
+              // Its old id may belong to another row after a restore.
+              id: const Value.absent(),
+              accountId: Value(account),
+              categoryId: known.contains(row.categoryId)
+                  ? null
+                  : const Value(null),
+            ),
+      );
+    }
+  });
 
   /// Null means calendar months (SPEC 5.11).
   Stream<int?> watchSalaryDay() =>
@@ -564,7 +808,7 @@ class AppDatabase extends _$AppDatabase {
       transactions.count(where: (_) => _movable(last4, bank, id)).getSingle();
 
   /// Adds an account, or changes [existing]. [moveRows] also brings over the
-  /// rows that carry its last 4 digits.
+  /// rows that carry its last 4 digits. [balance] is what it holds now.
   Future<int> saveAccount({
     Account? existing,
     required String name,
@@ -573,6 +817,7 @@ class AppDatabase extends _$AppDatabase {
     required int color,
     required String? last4,
     bool moveRows = false,
+    int? balance,
   }) => transaction(() async {
     final row = AccountsCompanion(
       name: Value(name.trim()),
@@ -601,6 +846,7 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
     }
+    if (balance != null) await setBalance(id, balance, DateTime.now());
     return id;
   });
 
@@ -616,8 +862,16 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setDefaultAccount(int id) =>
       setSetting(_defaultAccountKey, '$id');
 
-  Future<int> countAccountTransactions(int id) =>
-      transactions.count(where: (t) => t.accountId.equals(id)).getSingle();
+  /// Transactions and transfers.
+  Future<int> countAccountEntries(int id) async =>
+      await transactions
+          .count(where: (t) => t.accountId.equals(id))
+          .getSingle() +
+      await transfers
+          .count(
+            where: (t) => t.fromAccount.equals(id) | t.toAccount.equals(id),
+          )
+          .getSingle();
 
   /// The default account cannot be archived or deleted (SPEC 5.20).
   Future<void> setAccountArchived(int id, bool archived) =>
@@ -628,12 +882,13 @@ class AppDatabase extends _$AppDatabase {
         );
       });
 
-  /// Only for an account with no transactions; the foreign key refuses others.
-  /// Its salary and limits go with it.
+  /// Only for an account with no transactions or transfers; the foreign keys
+  /// refuse others. Its salary, limits and balance points go with it.
   Future<void> deleteAccount(int id) => transaction(() async {
     await _putAway(id);
     await (delete(salary)..where((s) => s.accountId.equals(id))).go();
     await (delete(budgets)..where((b) => b.accountId.equals(id))).go();
+    await (delete(balancePoints)..where((p) => p.accountId.equals(id))).go();
     await (delete(accounts)..where((a) => a.id.equals(id))).go();
   });
 

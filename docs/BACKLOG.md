@@ -7,7 +7,6 @@
 - Show the ignored count in Settings. Ignored messages are invisible today, which hid a misconfigured Shortcut during Phase 2 testing.
 - Clear a row's category back to uncategorised.
 - Refresh the selected month when the app resumes in a new month.
-- Parser: add a template for real HDFC UPI credits ("Credit Alert! Rs.1.00 credited to HDFC Bank A/c XX8765 on 31-10-26 from VPA ... (UPI ...)"). One landed in Unparsed on the iPhone on 2026-10-31; the current credit template covers only the "deposited" NEFT wording.
 - Show a trace when a message is skipped as an already-seen fingerprint. It leaves no new log row today, so a Shortcut resending the same wrong text looks exactly like the automation not firing.
 - Remember the salary day when the month boundary switch is turned off.
 - Tap a day-wise bar or a date-range point to see its exact amount (SPEC 5.8 asks for this only on the month-wise chart).
@@ -41,6 +40,9 @@
 - Remove the old Phase 11 `Documents/perf.txt` from the iPhone.
 - Receipt scan and voice entry: the scan and mic buttons on the reference widget. No such features exist, so those slots open Activity and Analytics.
 - iOS 26 interactive snippet for quick add (SPEC 5.19): category chips and Save in one card. Phase 13 uses the step-by-step prompts.
-- Phase 16, with the UPI credit template: a transfer between two own accounts can bring two messages with the same ref, amount and date. The second guard in 5.1 would drop one as a duplicate, so it must also compare the account's last 4 digits or the type. It cannot happen with today's templates, as the credit one reads no ref.
 - A bank choice on an account. Accounts made in the app name no bank, so two of them cannot share the same last 4 digits even at different banks. Needed once a second bank has a parser.
 - Restore: refuse a backup whose default account setting names no account. Paisa cannot write one.
+- Read the messages in Unparsed again after a new template is added. They are not re-read today, so the UPI credit of 2026-10-31 on the iPhone stays there and has to be added by hand.
+- A time of day on the add sheet. A row gets the time it is typed in, so a morning purchase entered after Set balance at noon lowers a balance that already had it; Set balance again corrects it.
+- Transfers in the CSV, if a format with a transfer type is ever wanted.
+- The widget for a default savings account shows spending only, not its balance.
