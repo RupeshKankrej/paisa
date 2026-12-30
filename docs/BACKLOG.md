@@ -56,3 +56,6 @@
 - Ask also about a new message whose payment was already typed in by hand. Only messages read again from Unparsed are checked today.
 - Undo for the answer to a possible duplicate.
 - Two equal payments whose messages have the same text and no reference number are taken for one message sent twice. No format of today is without both a reference and a balance; mind it in Phase 20.
+- Android home-screen widget and quick add (left out of Phase 21).
+- Bank emails read on Android itself, for a person who has no iPhone (SPEC 5.26). Matters once a friend with only Android joins.
+- What friends need to join: sign-in emails, a way to install, a privacy note (SPEC 5.28).

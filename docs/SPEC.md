@@ -4,7 +4,7 @@ Oct 30, 2026 · @Rupesh
 
 ## 1. Overview
 
-A personal expense tracker for iPhone (Android later) that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend in v1. It goes online for one thing only, and only once turned on: mutual fund prices (5.23).
+A personal expense tracker for iPhone (Android later) that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend in v1; an optional account to sync devices is planned (5.28). It goes online for one thing only, and only once turned on: mutual fund prices (5.23).
 
 **Done means:** the app runs on Rupesh's iPhone 15 from a TestFlight or direct Xcode install, ingests HDFC debit/credit SMS automatically via a Shortcuts automation, supports manual expenses, budgets, all dashboards listed below, and has a home-screen widget.
 
@@ -141,6 +141,10 @@ Build in this order. Phase 0 is a spike that de-risks the only part we cannot co
 | 18. Automatic prices | Daily mutual fund prices, and stock prices if a reliable free source exists (5.23) | Works offline with the last known prices and their date; nothing but fund or stock codes leaves the phone. Built for funds, and not even codes leave it; no source for stocks may be used (5.23) |
 | 19. Email alerts | Bank emails as a second way in (5.24): HDFC email templates, the same payment seen by SMS and email counted once, Unparsed messages read again when a format is added, setup steps in Settings | An HDFC email handed over by the Shortcuts automation becomes the right entry; an SMS and an email for one payment make one entry, in either order; a message waiting in Unparsed is read once its format is known |
 | 20. Any bank | The user adds a bank and teaches Paisa its messages (5.25), with no app update | A bank that is not built in is added from sample messages, and its later messages are read; a message that does not match stays in Unparsed |
+| 21. Android app | Paisa on Android with its own separate data (5.26) | An Android phone installed by cable reads a new HDFC SMS by itself; the same tests pass; every screen works with no glass; the iPhone app is unchanged |
+| 22. Sync-ready data | Permanent ids, change times and remembered deletions (5.27). Nothing online, nothing visible | Every figure is the same after the upgrade; backups from schema 5 on restore; a deleted entry leaves a record of its deletion |
+| 23. Account and sync | Sign in on each device; data encrypted on the device before upload (5.28) | Two devices end with the same figures after offline edits on both; the same bank message on both makes one entry; the server holds no readable amount, name or note; a second test user can reach none of the first one's rows |
+| 24. Safety | App lock, signed-in devices, delete online data (5.28) | A locked app shows no figure; a removed device stops syncing; deleting online data leaves the device's own copy |
 
 ### 4.1 Working agreement for Claude Code
 
@@ -531,6 +535,34 @@ Without a reference on both, the same amount, direction and account on the same 
 
 **Safety.** A format needs an amount, a direction and an account to be saved. A message that matches two formats differently, or has an impossible amount or date, goes to Unparsed. A format can never run code or hang the app: the user marks parts, and never types a pattern.
 
+### 5.26 Android app (Phase 21)
+
+The same Flutter code, with a Kotlin SMS receiver that appends to the app's private inbox file in the format of 3.3. The user grants `RECEIVE_SMS`; without it, adding by hand and sharing text still work. Installed by cable. The home-screen widget, quick add, import of old SMS and Google Play are not in this phase.
+
+Android has no Shortcuts, so bank emails are not read there. They reach Android from the iPhone through sync (5.28).
+
+### 5.27 Sync-ready data (Phase 22)
+
+Every row that syncs gets a random id that is unique across devices, a change time and, once deleted, a record of the deletion. Rows that both devices make by themselves, such as built-in categories, get the same id on both. A new migration and nothing online.
+
+### 5.28 Account, sync and safety (Phases 23 and 24)
+
+**Who.** Rupesh alone at first; friends may join later (decided 2026-12-30). A friend has their own account and sees only their own data. Seeing or splitting expenses together is not planned.
+
+**Made for more than one person from the start**, as these are hard to add later:
+- Every row on the server belongs to one user, and the server itself refuses everyone else. Tested with two users.
+- Every user has their own encryption key and recovery key. No key is shared or built into the app, and Rupesh, who runs the server, cannot read a friend's data.
+- No bank, account, name or address of Rupesh's is built into the app.
+- Sign-up is closed: Rupesh adds a person. There is no public sign-up.
+
+**Sync.** Paisa works in full without an account and offline. Changes are sent when there is a connection. When two devices edit the same entry, the later change wins; a deletion beats an older edit. A bank message is counted once whichever device reads it, by the same rules as 5.24. Joining a device that already has data asks first: join the two, or replace this device's.
+
+**Safety.** Data is encrypted on the device before upload, from the first version. The recovery key is shown once, for the user to save; without it and without a signed-in device the online copy cannot be opened, and Paisa says so before turning sync on. Backup and restore stay.
+
+**Before a friend joins**, not part of these phases: an email service for sign-in and password mails, a way to install (Apple's paid membership for iPhone; by cable or Google's current rules for Android), and a short privacy note.
+
+**To confirm before Phase 23:** the service (Supabase proposed), its limits then, and any new packages. Rupesh agreed to go online for fund prices only (5.23); starting Phase 23 needs its own yes.
+
 ## 6. iOS home-screen widget
 
 A WidgetKit extension (SwiftUI) that reads `widget_summary.json` from the App Group; it never touches SQLite or the Flutter engine. The Flutter app rewrites the JSON and calls `WidgetCenter.reloadAllTimelines` (via `home_widget`) after every transaction, budget or salary change.
@@ -543,7 +575,7 @@ A WidgetKit extension (SwiftUI) that reads `widget_summary.json` from the App Gr
 
 ## 7. Future phases
 
-**Android.** Same Flutter code. Add a Kotlin `BroadcastReceiver` for `android.provider.Telephony.SMS_RECEIVED` that appends to the app's private inbox file, plus a Glance widget reading the same `widget_summary.json`. Needs `RECEIVE_SMS` at runtime; fine for a sideloaded APK, Google Play would require a declaration form. Optionally a one-time import of historical SMS via `READ_SMS` to backfill months.
+**Android.** Now Phase 21 (5.26); the widget and the import of old SMS stay here. Same Flutter code. Add a Kotlin `BroadcastReceiver` for `android.provider.Telephony.SMS_RECEIVED` that appends to the app's private inbox file, plus a Glance widget reading the same `widget_summary.json`. Needs `RECEIVE_SMS` at runtime; fine for a sideloaded APK, Google Play would require a declaration form. Optionally a one-time import of historical SMS via `READ_SMS` to backfill months.
 
 **AI summary.** A "This month" card that sends an anonymised aggregate (category totals, counts, deltas vs last month, never counterparty names unless the user opts in) to the Claude API and shows a 3–4 sentence summary and one suggestion. Needs an API key stored in the iOS Keychain, a settings toggle, and a cached result per month. Keep the prompt and schema in `features/ai/`.
 
