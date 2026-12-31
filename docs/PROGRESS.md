@@ -2,7 +2,7 @@
 
 ## Phase 25: Bills and safe to spend (2026-12-31)
 
-Status: built on branch `phase-25-bills` (from `phase-25-31-spec`), not merged or pushed. SPEC 5.29. **Not on the iPhone, which has Phase 19 (schema 11).**
+Status: built on branch `phase-25-bills` (from `phase-25-31-spec`), not merged or pushed. SPEC 5.29. On the iPhone since 2026-12-31.
 
 ### What was built
 - **Bills and loans** in Settings → Bills and loans: name, emoji, amount or estimate, due day, start, category, account, instalments left. Archive once paid, delete before that.
@@ -36,6 +36,7 @@ Status: built on branch `phase-25-bills` (from `phase-25-31-spec`), not merged o
 6. Leave Paisa open overnight and return to it: the daily amount is the new day's.
 
 ### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`634b549`, schema 12), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied, so the figures are for Rupesh to check. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
 - The payee is matched to the letter apart from case and punctuation. If a bank writes one payee in two ways, Paisa asks each time.
 - Phase 19's own checks on the phone are still open (below).
 
