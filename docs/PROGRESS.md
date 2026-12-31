@@ -2,7 +2,7 @@
 
 ## Phase 28: New widgets (2026-12-31)
 
-Status: built on branch `phase-28-widgets` (from `phase-27-buy-check`), not merged or pushed. SPEC 5.32. **Not on the iPhone yet.**
+Status: built on branch `phase-28-widgets` (from `phase-27-buy-check`), not merged or pushed. SPEC 5.32. On the iPhone since 2026-12-31.
 
 ### What was built
 - **Safe to spend**, small and medium: the amount, a day, days to the salary day, and a blue level; medium adds set aside and Add expense. "Short by ₹X" in red.
@@ -44,6 +44,7 @@ Status: built on branch `phase-28-widgets` (from `phase-27-buy-check`), not merg
 7. Settings → Face ID & Passcode → turn off Lock Screen Widgets, or lock the phone: see which amounts are hidden.
 
 ### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`1b7f2aa`, schema 14 as before), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it was not opened from here; the data was not read or copied. Nothing is confirmed on the phone yet. The profiles were not renewed.
 - A bill whose amount varies and that knows no payee can still end as two entries if the bank's amount is not the estimate, as when it is paid from the Plan page (Phase 25).
 - A bank message that arrives while Paisa is closed is in no widget until it is opened (SPEC 6).
 - The older widgets do not count a ticked bill until Paisa is opened (backlog).
