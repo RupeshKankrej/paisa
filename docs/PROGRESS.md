@@ -2,7 +2,7 @@
 
 ## Phase 22: Sync-ready data (2026-12-31)
 
-Status: built on branch `phase-22-sync-ready` (from `main`), not merged or pushed. SPEC 5.27. Not on the iPhone.
+Status: built on branch `phase-22-sync-ready` (from `main`), not merged or pushed. SPEC 5.27. On the iPhone since 2026-12-31.
 
 ### What was built
 - **One new table, `sync_records`** (schema 16): for every row that syncs its permanent id, when it was last changed, and whether it was deleted. No other table is changed, nothing goes online and nothing visible changes.
@@ -60,7 +60,7 @@ A new setting must be put in one of the two lists in `sync_records.dart`; saving
 - 18,000 rows upgrade in 0.18 s on this Mac, and back up and restore in 0.6 s.
 - **Run on a simulator** (iPhone 18 Pro, iOS 27.2) over the Phase 31 build, with its own sample data and with the fixture's: all five tabs read the same before and after, `categories.json` is the same, and `widget_summary.json` differs only in its time. A message in the inbox became an entry, and a delete and an Undo were recorded.
 - The app builds, unsigned, as a release for the phone.
-- **Not run on a phone.** The time on the iPhone is not measured.
+- The time the upgrade takes on the iPhone is not measured.
 
 ### What to verify on the device
 1. Back up first, then install in place. Every figure and tab is as before.
@@ -69,7 +69,7 @@ A new setting must be put in one of the two lists in `sync_records.dart`; saving
 
 ### Open issues
 - Nothing in the app shows or uses the records yet, so a mistake in them would only be seen in Phase 23.
-- The profiles expire on 2027-01-07 at 15:31 IST and have not been renewed; the next install should renew them.
+- Installed on the iPhone 15 on 2026-12-31 (`52cc44a`, schema 16), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. The figures are for Rupesh to check. The profiles were renewed and expire on 2027-01-07 at 18:12 IST.
 - Still open from before: what Phases 30 and 31 list.
 
 ## Phase 31: Insights and the month review (2026-12-31)
