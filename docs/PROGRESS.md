@@ -42,7 +42,7 @@ Status: built on branch `phase-27-buy-check` (from `phase-26-trips`), not merged
 7. Settings → Accessibility → Touch → Back Tap: pick the shortcut "Should I buy it?".
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-31 (`6998542`, schema 14), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so Rupesh opened it, and confirmed the same day that the figures are correct after the upgrade. The data was not read or copied. Not yet confirmed on the phone: a reminder, the share sheet, and Back Tap. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
+- Installed on the iPhone 15 on 2026-12-31 (`6998542`, schema 14), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so Rupesh opened it, and confirmed the same day that the figures are correct after the upgrade. The data was not read or copied. Rupesh then confirmed that the reminder and the share sheet work. Not yet confirmed on the phone: Back Tap. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
 - If Buy adds an expense by hand and its bank SMS comes later, there are two entries, as with any expense typed in (backlog).
 - While a trip runs, the check does not know that the purchase would join it, so it is too strict then (backlog).
 - Phase 26's trip joined by a real bank message, Phase 25's bill paid by one, and Phase 19's own checks are still open (below).
