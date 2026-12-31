@@ -498,8 +498,16 @@ void main() {
       }
     }
 
+    // Not the forecast's: what is left is what it starts from.
     List<String> amounts(WidgetTester tester) => [
-      for (final t in tester.widgetList<Text>(find.byType(Text)))
+      for (final t in tester.widgetList<Text>(
+        find.byElementPredicate(
+          (e) =>
+              e.widget is Text &&
+              e.findAncestorWidgetOfExactType<Card>()?.key !=
+                  const Key('forecast-card'),
+        ),
+      ))
         if (t.data case final data? when data.contains('₹')) data,
     ];
 

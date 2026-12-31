@@ -728,6 +728,22 @@ class AppDatabase extends _$AppDatabase {
         }
       });
 
+  /// Accepts suggested categories, by row id. A row that got one since keeps it.
+  Future<void> acceptCategories(Map<int, int> categoryByRow) => transaction(
+    () async {
+      for (final MapEntry(key: row, value: category) in categoryByRow.entries) {
+        await (update(
+          transactions,
+        )..where((t) => t.id.equals(row) & t.categoryId.isNull())).write(
+          TransactionsCompanion(
+            categoryId: Value(category),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      }
+    },
+  );
+
   /// ingest_log is left alone, so a deleted SMS is not imported again. A bill it
   /// paid is unpaid again; that payment is returned, for
   /// [restoreTransaction].

@@ -162,6 +162,9 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   late String _amount;
   late TransactionType _type;
   late int? _categoryId;
+  // The one last used for this title. In force only until one is picked, and
+  // only in a new row: a bank message is never categorised without a tap.
+  int? _suggested;
   // Null until one is picked, which means the current one for a new row.
   late int? _accountId;
   // Null until the user picks one, or none.
@@ -183,6 +186,23 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   void initState() {
     super.initState();
     _load();
+    _title.addListener(_suggest);
+    _note.addListener(_suggest);
+  }
+
+  int? get _category => _categoryId ?? _suggested;
+
+  void _suggest() {
+    if (widget.existing != null || _categoryId != null) return;
+    final found = ref
+        .read(categorySuggestionsProvider)
+        .categoryFor(_type, name: _title.text, note: _note.text);
+    if (found == _suggested) return;
+    setState(() {
+      _suggested = found;
+      _error = null;
+    });
+    if (_strip.hasClients) _strip.jumpTo(0);
   }
 
   void _load() {
@@ -211,6 +231,8 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     _pickedEvent = null;
     _date = existing?.occurredAt ?? DateTime.now();
     _error = null;
+    _suggested = null;
+    _suggest();
   }
 
   @override
@@ -235,7 +257,8 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     _type = _type == TransactionType.debit
         ? TransactionType.credit
         : TransactionType.debit;
-    _categoryId = _stripFirst = null;
+    _categoryId = _stripFirst = _suggested = null;
+    _suggest();
   });
 
   void _setAmount(String amount) => setState(() {
@@ -411,7 +434,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       setState(() => _error = 'Enter an amount');
       return;
     }
-    if (_categoryId == null && _categoryRequired) {
+    if (_category == null && _categoryRequired) {
       setState(() => _error = 'Pick a category');
       return;
     }
@@ -425,7 +448,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       counterparty: Value(
         _title.text.trim().isEmpty ? null : _title.text.trim(),
       ),
-      categoryId: Value(_categoryId),
+      categoryId: Value(_category),
       note: Value(_note.text.trim().isEmpty ? null : _note.text.trim()),
       accountId: Value.absentIfNull(accountId),
       eventId: Value(event.id),
@@ -460,7 +483,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       Navigator.of(context).pop((
         occurredAt: _date,
         type: _type,
-        categoryId: _categoryId,
+        categoryId: _category,
         accountId: accountId,
       ));
     }
@@ -468,6 +491,8 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
 
   @override
   Widget build(BuildContext context) {
+    // They may load after the sheet has opened, with a name already in it.
+    ref.listen(categorySuggestionsProvider, (_, _) => _suggest());
     final existing = widget.existing;
     final rawText = existing?.messageText;
     final last4 = existing?.accountLast4;
@@ -908,6 +933,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   Widget _categoryStrip() {
     final all = ref.watch(categoriesProvider).value ?? const <Category>[];
     final categories = pickableCategories(all, _categoryType);
+    final first = _stripFirst ?? _suggested;
     return Row(
       spacing: 8,
       children: [
@@ -928,12 +954,13 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                     for (final c in [
                       // First also when archived or of the other type: an older
                       // row may hold such a category.
-                      ...all.where((c) => c.id == _stripFirst),
-                      ...categories.where((c) => c.id != _stripFirst),
+                      ...all.where((c) => c.id == first),
+                      ...categories.where((c) => c.id != first),
                     ])
                       _StripItem(
                         category: c,
-                        selected: c.id == _categoryId,
+                        selected: c.id == _category,
+                        suggested: _categoryId == null && c.id == _suggested,
                         onTap: () => _setCategory(c.id),
                       ),
                   ],
@@ -968,11 +995,13 @@ class _StripItem extends StatelessWidget {
   const _StripItem({
     required this.category,
     required this.selected,
+    required this.suggested,
     required this.onTap,
   });
 
   final Category category;
   final bool selected;
+  final bool suggested;
   final VoidCallback onTap;
 
   @override
@@ -987,8 +1016,20 @@ class _StripItem extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Text(
-            '${category.emoji}  ${category.name}',
+          child: Text.rich(
+            TextSpan(
+              text: '${category.emoji}  ${category.name}',
+              children: [
+                if (suggested)
+                  TextSpan(
+                    text: '  Suggested',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: context.palette.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
             style: TextStyle(
               color: selected
                   ? context.palette.textPrimary

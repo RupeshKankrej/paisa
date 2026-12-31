@@ -261,7 +261,11 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
       for (final e in ref.watch(eventListProvider).value ?? const <Event>[])
         e.id: e,
     };
-    return dayCards(
+    final suggested = {
+      for (final r in visible.whereType<TransactionRow>())
+        r.id: ?suggestedFor(ref, r)?.id,
+    };
+    final cards = dayCards(
       context,
       visible,
       at: at,
@@ -305,7 +309,34 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
         );
       },
     );
+    return [if (suggested.length > 1) _AcceptAll(suggested), ...cards];
   }
+}
+
+/// Accepts the suggestion of every row in the list below, by row id.
+class _AcceptAll extends ConsumerWidget {
+  const _AcceptAll(this.suggested);
+
+  final Map<int, int> suggested;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: GroupedCard(
+      children: [
+        ListTile(
+          title: Text('${suggested.length} suggested categories'),
+          trailing: TextButton(
+            onPressed: () {
+              HapticFeedback.mediumImpact();
+              ref.read(databaseProvider).acceptCategories(suggested);
+            },
+            child: const Text('Accept all'),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Under the month's total, and opens Budget (SPEC 5.29).
@@ -404,7 +435,7 @@ String dayTotal(List<TransactionRow> rows) {
   return '+${Money.short(sumPaise(rows.map((r) => r.amountPaise)))}';
 }
 
-class TransactionTile extends StatelessWidget {
+class TransactionTile extends ConsumerWidget {
   const TransactionTile({
     super.key,
     required this.row,
@@ -426,7 +457,8 @@ class TransactionTile extends StatelessWidget {
   final VoidCallback onLongPress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final suggested = suggestedFor(ref, row);
     final uncategorised = row.categoryId == null;
     final credit = row.type == TransactionType.credit;
     final palette = context.palette;
@@ -437,12 +469,16 @@ class TransactionTile extends StatelessWidget {
       color: uncategorised ? palette.textSecondary : palette.textPrimary,
     );
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      // The tick has room of its own around it.
+      contentPadding: EdgeInsets.only(
+        left: 12,
+        right: suggested == null ? 12 : 0,
+      ),
       horizontalTitleGap: 13,
       minTileHeight: 57,
       leading: Opacity(
         opacity: uncategorised ? 0.5 : 1,
-        child: CategoryAvatar(category, plain: true),
+        child: CategoryAvatar(category ?? suggested, plain: true),
       ),
       title: NameAndAmounts(
         name: Column(
@@ -474,7 +510,9 @@ class TransactionTile extends StatelessWidget {
             ),
             if (uncategorised)
               Text(
-                'Tap to categorise',
+                suggested == null
+                    ? 'Tap to categorise'
+                    : 'Suggested: ${suggested.name}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
@@ -489,6 +527,18 @@ class TransactionTile extends StatelessWidget {
           under: under,
         ),
       ),
+      trailing: suggested == null
+          ? null
+          : IconButton(
+              tooltip: 'Accept ${suggested.name}',
+              icon: const Icon(Icons.check),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                ref.read(databaseProvider).acceptCategories({
+                  row.id: suggested.id,
+                });
+              },
+            ),
       onTap: onTap,
       onLongPress: onLongPress,
     );

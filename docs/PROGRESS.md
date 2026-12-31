@@ -1,5 +1,50 @@
 # Progress
 
+## Phase 30: Forecast and category suggestions (2026-12-31)
+
+Status: built on branch `phase-30-forecast` (from `main`), not merged or pushed. SPEC 5.34. Not on the iPhone yet.
+
+### What was built
+- **Until salary day**, the first card on Analytics: a line from what is left now to the last day, with a dot where bills are due. The heading is "About ₹X", or in red "Below zero on 24 Jan". A line under it gives the everyday spending it counts with, or says there is none to go by. Only for a salary account with a salary; it does not swipe.
+- **Add sheet:** a name, or a note without a name, that was used before preselects its last category, marked "Suggested" and first in the strip. Picking any category ends it.
+- **Uncategorised rows** show "Suggested: Food", dimmed, with a tick. With two or more on Activity there is "Accept all" above the list, for the rows in that list only.
+- **Data:** no schema change, still 15. The sums are in `lib/domain/forecast.dart`, the matching in `lib/domain/suggestions.dart`.
+
+### Decisions
+- **Days are the end of the day.** The first point is now, the next the end of today, so what goes out today can be seen.
+- "The first 7 days" means days 1 to 7; from day 8 the period's own pace is used. A pace of zero counts as none to go by.
+- The last period's pace is its spending ÷ all its days, also if Paisa was first used in the middle of it. It is then too low for that first week.
+- An expense dated after today is out of the pace, but already out of what is left, as on Budget.
+- A salary of 0 counts as none, as in the buying check.
+- **Suggestions look at every account.** A shop is the same whichever account paid, and categories are shared. No other account's row is shown.
+- "Last used" goes by the date of the entry, as recent names do, so a later row can also suggest for an older one that has no category.
+- An archived category, or one of the other type, is never suggested; the one used before it is.
+- The tick is on every row without a category, also one from an import, and wherever such rows are listed: Activity, a day on Analytics, a savings account and a trip.
+- Opening a bank message does not preselect its suggestion, or saving another change there would categorise it unasked.
+- Accepting writes only to a row that still has no category.
+- Matching shares its rule with bill payees. That rule now keeps vowel signs and accents, or different words in Hindi or Marathi could have matched.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 712 passed, 3 skipped, as they need the private Quanto file. Formatting is clean.
+- Worked by hand: 30,000 left on day 15 of 31, 7,500 of everyday spending so far, so 500 a day. Less an overdue bill of 1,000 today, one of 2,000 on the 15th, a trip of 6,000 over three days, and 4,000 for a goal on the last day: 9,000. Each of the 18 points is checked.
+- Tested: a picked category is never replaced, in the sheet or by accepting; a bank message has no category until the tick, also when it was opened and saved.
+- Every older figure on Analytics is the same for data from schema 5 to 14. The tests that compare whole tabs now leave out the new card.
+- The app builds, unsigned, as a release for the phone.
+- Rendered with invented data: Analytics (above and below zero), Activity and the add sheet, in dark on an iPhone 15, in light on an SE, and at 1.35x text on the SE in both. No overflow. These renders use a real font and draw emoji as boxes.
+- **Not run on a simulator or phone.** Not seen: the tick on a trip's page beside Take out, and VoiceOver on the card.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure is as before.
+2. Analytics: Until salary day is on top. It starts at what Budget says is left, and has a dot on each bill still to pay.
+3. Add an expense and type a shop's name you have used: its category is selected, "Suggested". Pick another: that one stays.
+4. A new bank SMS from a known payee: it arrives without a category, with a suggestion. Tap the tick.
+5. With two or more: Accept all.
+
+### Open issues
+- One large purchase raises the everyday pace for the rest of the month, as the spec counts every debit that is in no bill and no trip.
+- Accepting has no Undo; the category can be changed by opening the row (backlog).
+- Still open from before: a goal, a transfer to one and the Goal widget (Phase 29), a ticked bill's bank message and the new month's message (Phase 28), Back Tap (Phase 27), a trip joined by a real bank message (Phase 26), a bill paid by one (Phase 25) and Phase 19's own checks. The profiles expire on 2027-01-07 at 15:31 IST.
+
 ## Phase 29: Goals (2026-12-31)
 
 Status: built on branch `phase-29-goals` (from `main`), not merged or pushed. SPEC 5.33. On the iPhone since 2026-12-31.

@@ -82,3 +82,6 @@
 - Choose which goal the widget shows, instead of the one closest to its target (Phase 29).
 - "Move to goal" can be used twice for one skipped item, as nothing records that its price was moved (Phase 29).
 - An archived savings account does not list its goals on Accounts; they are still on the Plan page (Phase 29).
+- Undo for an accepted category suggestion, and for Accept all (Phase 30).
+- Leave one-off large purchases out of the forecast's everyday pace (SPEC 5.34 counts them).
+- Tap a day on the forecast to see its exact amount (Phase 30).
