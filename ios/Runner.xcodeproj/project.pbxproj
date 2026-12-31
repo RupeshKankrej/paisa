@@ -25,6 +25,11 @@
 		A1B2C3D42F00000000000032 /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000031 /* Inbox.swift */; };
 		A1B2C3D42F00000000000033 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000034 /* ShareViewController.swift */; };
 		A1B2C3D42F00000000000035 /* ShareExt.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000036 /* ShareExt.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A1B2C3D42F000000000000C0 /* Plan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F000000000000C1 /* Plan.swift */; };
+		A1B2C3D42F000000000000C2 /* Plan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F000000000000C1 /* Plan.swift */; };
+		A1B2C3D42F000000000000C3 /* PlanWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F000000000000C4 /* PlanWidgets.swift */; };
+		A1B2C3D42F000000000000C5 /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000031 /* Inbox.swift */; };
+		A1B2C3D42F000000000000C6 /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000031 /* Inbox.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -99,6 +104,8 @@
 		A1B2C3D42F000000000000B1 /* BuyCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuyCheck.swift; sourceTree = "<group>"; };
 		A1B2C3D42F00000000000003 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
 		A1B2C3D42F00000000000010 /* PaisaWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaisaWidget.swift; sourceTree = "<group>"; };
+		A1B2C3D42F000000000000C1 /* Plan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plan.swift; sourceTree = "<group>"; };
+		A1B2C3D42F000000000000C4 /* PlanWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanWidgets.swift; sourceTree = "<group>"; };
 		A1B2C3D42F00000000000012 /* PaisaWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PaisaWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D42F00000000000026 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1B2C3D42F00000000000027 /* PaisaWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PaisaWidget.entitlements; sourceTree = "<group>"; };
@@ -203,6 +210,8 @@
 			isa = PBXGroup;
 			children = (
 				A1B2C3D42F00000000000010 /* PaisaWidget.swift */,
+				A1B2C3D42F000000000000C1 /* Plan.swift */,
+				A1B2C3D42F000000000000C4 /* PlanWidgets.swift */,
 				A1B2C3D42F00000000000026 /* Info.plist */,
 				A1B2C3D42F00000000000027 /* PaisaWidget.entitlements */,
 			);
@@ -418,6 +427,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+				A1B2C3D42F000000000000C2 /* Plan.swift in Sources */,
+				A1B2C3D42F000000000000C6 /* Inbox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -440,6 +451,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D42F00000000000011 /* PaisaWidget.swift in Sources */,
+				A1B2C3D42F000000000000C0 /* Plan.swift in Sources */,
+				A1B2C3D42F000000000000C3 /* PlanWidgets.swift in Sources */,
+				A1B2C3D42F000000000000C5 /* Inbox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

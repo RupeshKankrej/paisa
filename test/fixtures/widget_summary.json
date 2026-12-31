@@ -1,0 +1,152 @@
+{
+  "month": "2027-01",
+  "spent_paise": 1354567,
+  "salary_paise": 10000000,
+  "remaining_paise": 7645433,
+  "transfers_paise": -1000000,
+  "top_categories": [
+    {
+      "name": "Uncategorised",
+      "color": 4288585374,
+      "spent_paise": 1354567
+    }
+  ],
+  "daily_spent_paise": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    1234567,
+    0,
+    0,
+    0,
+    0,
+    120000,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "quick_categories": [
+    {
+      "id": 1,
+      "name": "Housing",
+      "emoji": "🏠"
+    },
+    {
+      "id": 2,
+      "name": "Food",
+      "emoji": "🍽️"
+    },
+    {
+      "id": 3,
+      "name": "Groceries",
+      "emoji": "🛒"
+    },
+    {
+      "id": 4,
+      "name": "Utilities",
+      "emoji": "💡"
+    }
+  ],
+  "period_end": "2027-01-28",
+  "safe_paise": 2815433,
+  "set_aside_paise": 4830000,
+  "set_aside_changes": [
+    {
+      "from": "2027-01-13",
+      "set_aside_paise": 4450000
+    }
+  ],
+  "bills": [
+    {
+      "id": 1,
+      "name": "Rent",
+      "emoji": "🧾",
+      "amount_paise": 2200000,
+      "due_on": "2027-01-05",
+      "due_month": "2027-01"
+    },
+    {
+      "id": 2,
+      "name": "Electricity",
+      "emoji": "🧾",
+      "amount_paise": 150000,
+      "due_on": "2027-01-15",
+      "due_month": "2027-01"
+    },
+    {
+      "id": 3,
+      "name": "Car loan",
+      "emoji": "🧾",
+      "amount_paise": 900000,
+      "due_on": "2027-01-27",
+      "due_month": "2027-01"
+    }
+  ],
+  "trips": [
+    {
+      "name": "Sample fair",
+      "emoji": "🏖️",
+      "starts_on": "2027-01-06",
+      "ends_on": "2027-01-12",
+      "budget_paise": 500000,
+      "left_paise": 380000,
+      "left_by_day_paise": [
+        500000,
+        500000,
+        380000,
+        380000,
+        380000,
+        380000,
+        380000,
+        380000
+      ]
+    },
+    {
+      "name": "Sample beach",
+      "emoji": "🏖️",
+      "starts_on": "2027-01-25",
+      "ends_on": "2027-02-03",
+      "budget_paise": 4000000,
+      "left_paise": 4000000,
+      "left_by_day_paise": [
+        4000000,
+        4000000,
+        4000000,
+        4000000,
+        4000000,
+        4000000,
+        4000000,
+        4000000,
+        4000000,
+        4000000,
+        4000000
+      ]
+    }
+  ],
+  "wish": {
+    "id": 2,
+    "name": "Headphones",
+    "emoji": "🎧",
+    "price_paise": 349900,
+    "ask_on": "2027-01-10"
+  }
+}

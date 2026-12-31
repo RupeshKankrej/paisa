@@ -266,6 +266,9 @@ final eventsProvider = Provider<List<EventFigures>?>((ref) {
   return [for (final e in events) EventFigures(e, rows)];
 });
 
+/// The clock, for tests to set.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
 /// Now, as the app last saw it: read again on every resume.
 final nowProvider = Provider<DateTime>((ref) => DateTime.now());
 
@@ -532,13 +535,16 @@ final inboxDrainProvider = Provider<Future<void> Function()>((ref) {
 final widgetSummaryProvider = Provider<String?>((ref) {
   final salaryDay = ref.watch(salaryDayProvider);
   if (!salaryDay.hasValue) return null;
-  final now = DateTime.now();
+  final now = ref.watch(clockProvider)();
   final month = Period.containing(now, salaryDay.value).key;
   final rows = ref.watch(everyAccountMonthProvider(month)).value;
   final salaries = ref.watch(everySalaryProvider).value;
   final transfers = ref.watch(everyTransferProvider).value;
   final trades = ref.watch(everyTradeProvider).value;
   final categories = ref.watch(categoriesProvider).value;
+  final bills = ref.watch(billsProvider);
+  final events = ref.watch(eventsProvider);
+  final wishes = ref.watch(wishesProvider).value;
   final defaultId = ref.watch(defaultAccountIdProvider).value;
   final account = ref
       .watch(accountsProvider)
@@ -550,6 +556,9 @@ final widgetSummaryProvider = Provider<String?>((ref) {
       transfers == null ||
       trades == null ||
       categories == null ||
+      bills == null ||
+      events == null ||
+      wishes == null ||
       account == null) {
     return null;
   }
@@ -558,9 +567,18 @@ final widgetSummaryProvider = Provider<String?>((ref) {
     account.id,
   ).where((r) => r.type == TransactionType.debit);
   final period = Period.forMonthKey(month, salaryDay.value);
+  final spend = spendByCategory(
+    debits.map((r) => (r.categoryId, r.amountPaise)),
+  );
+  final salary = resolveAmount(salaryOf(account, salaries), month);
+  final moved = movedTotals(
+    transfersIn(transfers, period),
+    tradesIn(trades, period),
+    account.id,
+  );
   return widgetSummaryJson(
     month: month,
-    spend: spendByCategory(debits.map((r) => (r.categoryId, r.amountPaise))),
+    spend: spend,
     dailySpent: [
       for (final day in dailySpend(
         debits.map((r) => (r.occurredAt, r.amountPaise)),
@@ -576,11 +594,30 @@ final widgetSummaryProvider = Provider<String?>((ref) {
       ).take(4))
         (id: c.id, name: c.name, emoji: c.emoji),
     ],
-    salary: resolveAmount(salaryOf(account, salaries), month),
-    moved: movedTotals(
-      transfersIn(transfers, period),
-      tradesIn(trades, period),
-      account.id,
+    salary: salary,
+    moved: moved,
+    plan: planSummary(
+      period: period,
+      today: now,
+      left: leftThisMonth(salary, sumPaise(spend.values), moved),
+      setAsideOn: (day) => setAsideFor(bills, events, account.id, period, day),
+      bills: [
+        for (final BillFigures(:bill, :schedule) in bills)
+          if (bill.accountId == account.id)
+            (
+              id: bill.id,
+              name: bill.name,
+              emoji: bill.emoji,
+              paise: bill.amountPaise,
+              schedule: schedule,
+            ),
+      ],
+      trips: [
+        for (final EventFigures(:event, :plan) in events)
+          if (event.accountId == account.id)
+            (name: event.name, emoji: event.emoji, plan: plan),
+      ],
+      wish: _nextWish(wishes.where((w) => w.accountId == account.id)),
     ),
     categories: {
       for (final c in categories) c.id: (name: c.name, color: c.color),
@@ -588,6 +625,29 @@ final widgetSummaryProvider = Provider<String?>((ref) {
     now: now,
   );
 });
+
+/// The one Paisa asks about next, or the oldest one without a day yet.
+({int id, String name, String emoji, int paise, DateTime? askOn})? _nextWish(
+  Iterable<Wish> wishes,
+) {
+  final waiting = [
+    for (final w in wishes)
+      if (w.state == WishState.waiting) w,
+  ];
+  if (waiting.isEmpty) return null;
+  DateTime day(Wish w) => w.askOn ?? DateTime(9999);
+  final next = waiting.reduce((a, b) {
+    final byDay = day(a).compareTo(day(b));
+    return byDay < 0 || byDay == 0 && a.id < b.id ? a : b;
+  });
+  return (
+    id: next.id,
+    name: next.name,
+    emoji: next.emoji,
+    paise: next.pricePaise,
+    askOn: next.askOn,
+  );
+}
 
 final widgetPublisherProvider = Provider<Future<void> Function(String)>(
   (ref) => publishWidgetSummary,

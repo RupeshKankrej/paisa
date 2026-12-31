@@ -12,6 +12,11 @@ Future<void> publishWidgetSummary(String json) async {
     'PaisaLeftWidget',
     'PaisaCategoriesWidget',
     'PaisaExpensesWidget',
+    'PaisaSafeWidget',
+    'PaisaBillsWidget',
+    'PaisaTripWidget',
+    'PaisaWishWidget',
+    'PaisaLockWidget',
   ]) {
     await HomeWidget.updateWidget(iOSName: kind);
   }

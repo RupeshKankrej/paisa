@@ -73,4 +73,7 @@
 - Tap a day on a trip's charts to see its exact amount, as on Analytics.
 - Something bought while a trip runs comes out of that trip's money, but the buying check counts it against safe to spend and the category limit, so it is too strict then (Phase 27).
 - Keep a shared product's link beside its name, to open the shop again from the waiting list (SPEC 5.31 keeps only the first line).
+- Untick a bill on the widget. Until Paisa is opened a wrong tick can only be undone afterwards, by deleting its expense.
+- The four older widgets do not know a bill ticked on Coming up until Paisa is opened, so "Left" and "Spent" lag behind it (Phase 28 leaves them as they are).
+- A tap on Coming up or Trip opens Budget, not the Plan page or the trip itself, which have no link of their own.
 - The message after Remind me or Skip it covers half of Budget's + button for five seconds, as Budget has no messenger of its own.

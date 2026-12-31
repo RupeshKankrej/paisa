@@ -1,5 +1,54 @@
 # Progress
 
+## Phase 28: New widgets (2026-12-31)
+
+Status: built on branch `phase-28-widgets` (from `phase-27-buy-check`), not merged or pushed. SPEC 5.32. **Not on the iPhone yet.**
+
+### What was built
+- **Safe to spend**, small and medium: the amount, a day, days to the salary day, and a blue level; medium adds set aside and Add expense. "Short by ₹X" in red.
+- **Coming up**, medium: three bills with a circle each, and the sum before the salary day. A tap on a circle marks the bill as paid without opening Paisa.
+- **Trip**, small and medium: left, a day, day N of M and the line of money left; medium adds better or over plan. The next trip shows its days to go.
+- **Waiting list**, small: what Paisa asks about next. A tap opens it.
+- **Lock screen**: round, rectangular and the line above the clock.
+- **By the day:** one timeline entry a day, so the figures change at midnight without Paisa. From the first day of the new period they say "Open Paisa for the new month".
+- **Data:** no schema change. `widget_summary.json` gains fields and `inbox.jsonl` the `bill_paid` line. The sums are in `ios/PaisaWidget/Plan.swift`, the views in `PlanWidgets.swift`.
+
+### Decisions
+- **The unread inbox line is the tick.** Nothing else is stored, so a redraw cannot lose it and a second tap finds it. The bill stays ticked until midnight, then makes room for the next.
+- A tick also answers "Did this pay a bill?" when exactly one bank message is waiting for that month, and teaches the payee. Otherwise there would be two entries. With two such messages Paisa goes on asking.
+- After a tick, a bank message from a payee the bill does not know yet is still asked about, as in Phase 25. Yes makes them one entry.
+- `set_aside_changes` was not in the spec. A trip that ends gives back what it did not use the next day, and without this the daily amount would be wrong that morning.
+- `trips` is a list and holds what was left by day, not one `trip` with its spending. The next trip can begin before Paisa is opened, and refunds need no second sum in Swift.
+- Bills due after the period have a calendar and no circle, as the Plan page does not offer to pay them either.
+- The new fields are read apart from the old ones, so nothing in them can blank the four older widgets.
+- The new widgets use the same dark card, in light and dark, as the older ones.
+- The round one rounds down, so it never shows more than there is.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 649 passed, 3 skipped, as they need the private Quanto file.
+- Swift: 15 tests passed on an iOS simulator, 7 of them new. The app builds for the simulator and, unsigned, as a release for the phone, with the widget extension and no new target.
+- Worked by hand, in Dart and in Swift from the same file: 76,454.33 left less 48,300 set aside is 28,154.33 safe, 1,407 a day on 8 January and 1,481 on the 9th. A trip that ends on the 12th gives back 3,800, so 2,130 a day on the 13th, and 31,954 on the last day.
+- A tick read twice, for a month paid or skipped, or for a bill archived, deleted or finished adds nothing. With its bank message before or after it there is one entry.
+- **Run on a simulator** (iPhone 18 Pro, iOS 27.2) with invented data: every new widget in every size on the home and lock screens; short, nothing planned, a savings account, an old file, after the period's end, and very long names and amounts. Two taps on a circle wrote one line with Paisa closed. Opened then, Paisa had one expense, still one after the same line was read again, and one after its bank message.
+- The four older widgets in all their sizes were compared with the Phase 27 build on the same file: the same picture, apart from differences of one step in 255.
+- **Not run on a phone.** Not seen anywhere: a real midnight passing (tested on the timeline's entries), amounts hidden on a locked phone, and the tinted and clear home-screen styles.
+- **The tick could not be seen to appear at once.** On the simulator a tapped circle goes dim and stays so until the screen is touched again, though the line is written. Apple's own Reminders widget does the same there, so it seems to be the simulator. Check it on the phone.
+
+### What to verify on the device
+1. Back up first, then install in place and open Paisa once. The older widgets look as before.
+2. Add Safe to spend, Coming up, Trip and Waiting list to the home screen, and the three on the lock screen. The figures agree with Budget and Plan.
+3. Tap a circle on Coming up for a bill just paid: it is ticked at once. Open Paisa: one expense, and the bill is paid.
+4. When that bill's bank SMS arrives there is still one entry, or a question if its payee is new.
+5. Next morning, before opening Paisa: "a day" has changed and there is one day less.
+6. On the salary day, before opening Paisa: "Open Paisa for the new month", without an amount.
+7. Settings → Face ID & Passcode → turn off Lock Screen Widgets, or lock the phone: see which amounts are hidden.
+
+### Open issues
+- A bill whose amount varies and that knows no payee can still end as two entries if the bank's amount is not the estimate, as when it is paid from the Plan page (Phase 25).
+- A bank message that arrives while Paisa is closed is in no widget until it is opened (SPEC 6).
+- The older widgets do not count a ticked bill until Paisa is opened (backlog).
+- Still open from before: Back Tap (Phase 27), a trip joined by a real bank message (Phase 26), a bill paid by one (Phase 25) and Phase 19's own checks. The profiles expire on 2027-01-06 at 00:45 IST.
+
 ## Phase 27: Should I buy it? (2026-12-31)
 
 Status: built on branch `phase-27-buy-check` (from `phase-26-trips`), not merged or pushed. SPEC 5.31. On the iPhone since 2026-12-31.

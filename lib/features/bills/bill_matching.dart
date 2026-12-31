@@ -1,3 +1,5 @@
+import 'package:drift/drift.dart' show Value;
+
 import '../../data/database.dart';
 import '../../data/ledger.dart';
 import '../../domain/bills.dart';
@@ -92,6 +94,56 @@ Future<void> offerToBills(AppDatabase db, int id) async {
   } else if (matches.isNotEmpty) {
     await _setAsked(db, {...await _asked(db), id});
   }
+}
+
+/// A bill ticked on the widget (SPEC 5.32): adds its expense, as the circle on
+/// the Plan page does. A bank message still being asked about for that month is
+/// the payment itself, and the tick is the answer. False when nothing was to be
+/// done: the month is settled, or the bill deleted, archived or changed since.
+Future<bool> payTickedBill(
+  AppDatabase db,
+  int id,
+  String month,
+  DateTime at,
+) async {
+  final figures = (await db.billFigures())
+      .where((f) => f.bill.id == id)
+      .firstOrNull;
+  if (figures == null || !figures.schedule.isUnpaid(month)) return false;
+  final bill = figures.bill;
+
+  final asked = await _asked(db);
+  final told = <int>[];
+  for (final rowId in asked) {
+    final row = await _rowOf(db, rowId);
+    if (row == null) continue;
+    if ((await _matches(
+      db,
+      row,
+    )).any((m) => m.bill.id == id && m.month == month && m.typed == null)) {
+      told.add(rowId);
+    }
+  }
+  if (told.length == 1) {
+    await db.linkPayment(id, month, told.single, byUser: true);
+    await _setAsked(db, {...asked}..remove(told.single));
+    return true;
+  }
+
+  // With several, Paisa goes on asking, now also whether one is this entry.
+  final added = await db.addTransaction(
+    TransactionsCompanion.insert(
+      type: TransactionType.debit,
+      amountPaise: bill.amountPaise,
+      occurredAt: at,
+      counterparty: Value(bill.name),
+      source: TransactionSource.manual,
+      categoryId: Value(bill.categoryId),
+      accountId: Value(bill.accountId),
+    ),
+  );
+  await db.linkPayment(id, month, added, byUser: true);
+  return true;
 }
 
 Future<void> _settle(

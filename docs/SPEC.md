@@ -691,11 +691,21 @@ Added to the four of section 6, which stay as they are, as are their kinds. All 
 | **Waiting list** | small | The item Paisa asks about next, its price and the days to go |
 | **Lock screen** | circular, rectangular, inline | Safe to spend as a gauge; the amount and the next bill; "₹X a day" |
 
-**Data.** `widget_summary.json` gains `period_end`, `safe_paise`, `set_aside_paise`, `bills` (id, name, emoji, amount, due date and month), `trip` (name, emoji, dates, budget, spent per day, spent before) and `wish`. A null or missing field, as in a file an older app wrote, shows "Open Paisa".
+**Data.** `widget_summary.json` gains, all for the default account:
+- `period_end`: the first day of the next period.
+- `safe_paise` and `set_aside_paise`: today's, null without a salary or with nothing planned.
+- `set_aside_changes`: `[{"from": "2027-01-13", "set_aside_paise": …}]`, as a trip that ends inside the period gives back what it did not use, and with nothing left planned it becomes null.
+- `bills`: id, name, emoji, amount, `due_on` and `due_month`. Every one still to pay before `period_end`, overdue ones too, for their sum, and later ones up to three in all.
+- `trips`: name, emoji, first and last day, budget, left, and `left_by_day_paise`, what was left when it began and at the end of each of its days. All that have not ended, by first day, as the next can begin before Paisa is opened again.
+- `wish`: id, name, emoji, price and `ask_on`, or null.
 
-**By the day.** "A day", "days to go" and "day N of M" change at midnight without the app, so the timeline has one entry for each day until `period_end`. After that day it says "Open Paisa for the new month" and shows no amount.
+A file without them, as an older app wrote, shows "Open Paisa". Where only the thing itself is missing, the widget says so: no salary, no bill, no trip, an empty waiting list.
 
-**Ticking a bill.** The circle is a button (App Intent, iOS 17) that appends a `bill_paid` line to `inbox.jsonl` (3.3) and shows it ticked at once. The app then does what the circle on the Plan page does, for the bill's amount; one already paid by then is left alone.
+**By the day.** "A day", "days to go" and "day N of M" change at midnight without the app, so the timeline has one entry for each day until `period_end`. From that day on all of them say "Open Paisa for the new month" and show no amount. The sums are in `ios/PaisaWidget/Plan.swift`; its tests read `test/fixtures/widget_summary.json`, which the Dart tests write and check.
+
+**Ticking a bill.** The circle is a button (App Intent, iOS 17) that appends a `bill_paid` line to `inbox.jsonl` (3.3) and shows it ticked at once. The app then does what the circle on the Plan page does, for the bill's amount and at the time of the tap; one paid, skipped, archived, deleted or finished by then is left alone. If Paisa was still asking whether a bank message paid that month, and there is only one such message, the tick is the answer Yes and no expense is added.
+
+The unread line itself is the tick: a widget that is drawn again finds it there, and a second tap writes nothing. The ticked bill stays until midnight and then makes room for the next one; set aside and the sum leave it out at once. Only bills due before `period_end` have a circle, as on the Plan page.
 
 **Private.** Amounts are marked `privacySensitive`, so iOS can hide them on a locked phone.
 

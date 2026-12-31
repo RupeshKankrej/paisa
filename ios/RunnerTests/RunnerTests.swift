@@ -122,4 +122,134 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(BuyCheck.link(7).absoluteString, "paisa://buy?id=7")
     XCTAssertTrue(ShouldIBuyItIntent.openAppWhenRun)
   }
+
+  // MARK: The widgets of SPEC 5.32
+
+  /// The file test/new_widgets_test.dart records, so both sides read the same one.
+  private func plan() throws -> Plan {
+    let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+    return try XCTUnwrap(
+      Plan.read(
+        Data(contentsOf: repo.appendingPathComponent("test/fixtures/widget_summary.json"))))
+  }
+
+  private func jan(_ day: Int, hour: Int = 9, month: Int = 1) -> Date {
+    Calendar(identifier: .gregorian).date(
+      from: DateComponents(year: 2027, month: month, day: day, hour: hour))!
+  }
+
+  func testSafeToSpendByTheDayAsInDart() throws {
+    let plan = try plan()
+    for (day, safe, aDay, days) in [
+      (8, 2_815_433, 140_700, 20), (9, 2_815_433, 148_100, 19), (13, 3_195_433, 213_000, 15),
+      (27, 3_195_433, 3_195_400, 1),
+    ] {
+      for hour in [0, 23] {
+        let now = try XCTUnwrap(plan.safe(on: jan(day, hour: hour)))
+        XCTAssertEqual(now.safe, safe)
+        XCTAssertEqual(now.aDay, aDay)
+        XCTAssertEqual(now.days, days)
+      }
+    }
+    XCTAssertNil(plan.safe(on: jan(28, hour: 0)))
+    let short = Safe(left: 100, setAside: 300, days: 3)
+    XCTAssertNil(short.aDay)
+    XCTAssertEqual(short.level, 0)
+    XCTAssertEqual(Safe(left: 400, setAside: 300, days: 3).level, 0.25)
+  }
+
+  func testATripByTheDayAsInDart() throws {
+    let plan = try plan()
+    let fair = try XCTUnwrap(plan.trip(on: jan(8)))
+    XCTAssertEqual(fair.name, "Sample fair")
+    XCTAssertEqual(fair.length, 7)
+    XCTAssertEqual(fair.aDay(on: jan(8)), 76_000)
+    XCTAssertEqual(fair.dayNumber(on: jan(8)), 3)
+    XCTAssertEqual(fair.line(on: jan(8)), [500_000, 500_000, 380_000, 380_000])
+    XCTAssertEqual(fair.aheadOfPace(on: jan(8)), 94_286)
+    XCTAssertEqual(fair.aheadOfPace(on: jan(6)), 71_429)
+    XCTAssertEqual(fair.aheadOfPace(on: jan(12, hour: 23)), 380_000)
+    // The morning after it, the next one.
+    let beach = try XCTUnwrap(plan.trip(on: jan(13, hour: 0)))
+    XCTAssertEqual(beach.name, "Sample beach")
+    XCTAssertEqual(beach.daysToGo(on: jan(13)), 12)
+    XCTAssertNil(beach.aDay(on: jan(13)))
+    XCTAssertNil(beach.aheadOfPace(on: jan(13)))
+    XCTAssertNil(plan.trip(on: jan(4, month: 2)))
+  }
+
+  func testTheTimelineHasOneEntryADayUntilThePeriodEnds() throws {
+    let plan = try plan()
+    let entries = PlanEntry.all(from: jan(8), plan: plan, ticks: [:])
+    XCTAssertEqual(entries.count, 21)
+    XCTAssertEqual(entries.first?.date, jan(8))
+    XCTAssertEqual(entries[1].date, jan(9, hour: 0))
+    XCTAssertEqual(entries.last?.date, jan(28, hour: 0))
+    XCTAssertEqual(entries.map { plan.isOver(on: $0.date) }.filter { $0 }.count, 1)
+    // Reloaded later without the app, and for an old file: one entry.
+    XCTAssertEqual(PlanEntry.all(from: jan(2, month: 2), plan: plan, ticks: [:]).count, 1)
+    XCTAssertEqual(PlanEntry.all(from: jan(8), plan: nil, ticks: [:]).count, 1)
+  }
+
+  func testAnOlderFileHasNoPlan() {
+    XCTAssertNil(
+      Plan.read(Data(#"{"month":"2027-01","spent_paise":1,"salary_paise":2}"#.utf8)))
+  }
+
+  func testABillPaidLineMatchesSpecAndIsWrittenOnce() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appendingPathComponent("inbox.jsonl")
+    let rent = Inbox.BillMonth(bill: 2, month: "2027-01")
+    let at = Date(timeIntervalSince1970: 0.123)
+
+    try Inbox.append("a bank message", to: url)
+    try Inbox.appendBillPaid(rent, to: url, now: at)
+    try Inbox.appendBillPaid(rent, to: url)
+    let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+    XCTAssertEqual(lines.count, 2)
+    XCTAssertEqual(
+      try JSONSerialization.jsonObject(with: Data(lines[1].utf8)) as? NSDictionary,
+      [
+        "source": "bill_paid", "bill_id": 2, "due_month": "2027-01",
+        "received_at": "1970-01-01T00:00:00.123Z",
+      ] as NSDictionary)
+
+    // Still ticked while the app is reading it, and written once then too.
+    _ = try Inbox.claim(from: url)
+    XCTAssertEqual(
+      try XCTUnwrap(Inbox.pendingBills(at: url)[rent]).timeIntervalSince1970, 0.123,
+      accuracy: 0.001)
+    try Inbox.appendBillPaid(rent, to: url)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    // Another month of it is another tick.
+    try Inbox.appendBillPaid(.init(bill: 2, month: "2027-02"), to: url)
+    XCTAssertEqual(Inbox.pendingBills(at: url).count, 2)
+    try Inbox.ack(for: url)
+    XCTAssertNil(Inbox.pendingBills(at: url)[rent])
+  }
+
+  func testATickedBillStaysForItsDayAndLeavesSafeToSpendAlone() throws {
+    let plan = try plan()
+    XCTAssertEqual(plan.comingUp(on: jan(8)).map(\.name), ["Rent", "Electricity", "Car loan"])
+    XCTAssertEqual(plan.dueSum(), 3_250_000)
+    let ticks: Ticks = [plan.bills[0].key: jan(8, hour: 22)]
+    XCTAssertEqual(plan.comingUp(on: jan(8, hour: 23), ticks: ticks).count, 3)
+    XCTAssertEqual(
+      plan.comingUp(on: jan(9, hour: 0), ticks: ticks).map(\.name), ["Electricity", "Car loan"])
+    XCTAssertEqual(plan.dueSum(ticks: ticks), 1_050_000)
+    let safe = try XCTUnwrap(plan.safe(on: jan(8), ticks: ticks))
+    XCTAssertEqual(safe.safe, 2_815_433)
+    XCTAssertEqual(safe.setAside, 2_630_000)
+  }
+
+  func testTheTickIsForTheWidgetOnly() {
+    let intent = TickBillIntent(.init(bill: 2, month: "2027-01"))
+    XCTAssertEqual(intent.bill, 2)
+    XCTAssertEqual(intent.month, "2027-01")
+    XCTAssertFalse(TickBillIntent.isDiscoverable)
+    XCTAssertFalse(TickBillIntent.openAppWhenRun)
+  }
 }

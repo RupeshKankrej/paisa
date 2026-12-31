@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shared by the app, the intent and the Share Extension.
+/// Shared by the app, its intents, the Share Extension and the widgets.
 enum Inbox {
   enum Failure: Error {
     case appGroupUnavailable
@@ -61,12 +61,55 @@ enum Inbox {
     try appendLine(line, to: url)
   }
 
-  private static func appendLine(_ object: [String: Any], to url: URL) throws {
+  /// A month of a bill, as `due_month` names it.
+  struct BillMonth: Hashable {
+    let bill: Int
+    let month: String
+  }
+
+  /// SPEC 3.3 bill_paid line. Nothing is written while one for that month waits,
+  /// so a second tap is not a second line.
+  static func appendBillPaid(_ paid: BillMonth, to url: URL, now: Date = Date()) throws {
+    try appendLine(
+      [
+        "source": "bill_paid", "bill_id": paid.bill, "due_month": paid.month,
+        "received_at": milliseconds(now),
+      ], to: url, unless: { pendingBills(at: url)[paid] != nil })
+  }
+
+  /// The bill_paid lines the app has not finished with, and when each was written.
+  static func pendingBills(at url: URL) -> [BillMonth: Date] {
+    struct Line: Decodable {
+      let source: String
+      let bill_id: Int
+      let due_month: String
+      let received_at: String
+    }
+    let iso = ISO8601DateFormatter()
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    var pending: [BillMonth: Date] = [:]
+    // The inbox first: a claim in between moves its lines to the other file.
+    for file in [url, claimedURL(for: url)] {
+      guard let data = try? Data(contentsOf: file) else { continue }
+      for text in data.split(separator: 0x0A) {
+        guard let line = try? JSONDecoder().decode(Line.self, from: text),
+          line.source == "bill_paid", let at = iso.date(from: line.received_at)
+        else { continue }
+        pending[BillMonth(bill: line.bill_id, month: line.due_month)] = at
+      }
+    }
+    return pending
+  }
+
+  private static func appendLine(
+    _ object: [String: Any], to url: URL, unless isWritten: () -> Bool = { false }
+  ) throws {
     var line = try JSONSerialization.data(
       withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
     line.append(0x0A)
 
     try locked(url) {
+      if isWritten() { return }
       // O_APPEND with one write() keeps lines whole if two automations fire together.
       let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
       guard fd >= 0 else { throw Failure.writeFailed(errno: errno) }

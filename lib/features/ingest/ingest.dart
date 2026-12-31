@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../core/month_key.dart';
 import '../../data/database.dart';
 import '../../domain/buy_check.dart';
 import '../../domain/models.dart';
@@ -84,6 +85,12 @@ Future<void> _ingestLine(AppDatabase db, String line) async {
     await _insertWish(db, wish);
     // Not parsed, which Settings counts as messages imported.
     await log(IngestStatus.ignored);
+    return;
+  }
+
+  if (_decodeBillPaid(line) case final paid?) {
+    final added = await payTickedBill(db, paid.bill, paid.month, paid.at);
+    await log(added ? IngestStatus.parsed : IngestStatus.ignored);
     return;
   }
 
@@ -618,6 +625,28 @@ Future<void> _insertQuickAdd(AppDatabase db, _QuickAdd add) async {
     ),
   );
   await db.joinEvent(added);
+}
+
+/// A bill ticked on the widget (SPEC 5.32), or null for anything else.
+({int bill, String month, DateTime at})? _decodeBillPaid(String line) {
+  final Object? json;
+  try {
+    json = jsonDecode(line);
+  } on FormatException {
+    return null;
+  }
+  if (json
+      case {
+        'source': 'bill_paid',
+        'bill_id': int bill,
+        'due_month': String month,
+        'received_at': String receivedAt,
+      }
+      when MonthKey.isValid(month)) {
+    final at = DateTime.tryParse(receivedAt);
+    if (at != null) return (bill: bill, month: month, at: at.toLocal());
+  }
+  return null;
 }
 
 /// A product shared to Paisa (SPEC 5.31), or null for anything else.

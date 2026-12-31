@@ -74,6 +74,7 @@ String? widgetLink(Uri uri) {
   return switch (uri.host) {
     'add' => sheet('/expenses', 'add'),
     'buy' => sheet('/budget', 'buy'),
+    'budget' => '/budget',
     'dashboards' => '/dashboards',
     _ => '/expenses',
   };

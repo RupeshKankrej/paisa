@@ -61,6 +61,13 @@ class BillSchedule {
     ..._unpaid.takeWhile((month) => dueIn(month).isBefore(end)),
   ];
 
+  /// Whether [month] is one the bill has, and nothing has settled it.
+  bool isUnpaid(String month) {
+    final due = dueIn(month);
+    return unpaidBefore(DateTime(due.year, due.month, due.day + 1))
+        .contains(month);
+  }
+
   /// From 10 days before that due day to the day before the next one.
   bool covers(String month, DateTime at) {
     final day = _day(at);
