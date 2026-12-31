@@ -4,13 +4,17 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../core/month_key.dart';
 import '../core/period.dart';
 import '../domain/balances.dart';
 import '../domain/budget.dart';
 import '../domain/buy_check.dart';
 import '../domain/dashboards.dart';
+import '../domain/forecast.dart';
 import '../domain/models.dart';
+import '../domain/row_title.dart';
 import '../domain/safe_to_spend.dart';
+import '../domain/suggestions.dart';
 import '../domain/widget_summary.dart';
 import '../features/bills/bill_matching.dart';
 import '../features/ingest/inbox_reader.dart';
@@ -416,6 +420,106 @@ final buyMoneyProvider = Provider.autoDispose.family<BuyMoney?, int>((ref, id) {
     },
   );
 });
+
+/// The current account's, null while loading and without a salary (SPEC 5.34).
+final forecastProvider = Provider.autoDispose<Forecast?>((ref) {
+  final id = ref.watch(currentAccountProvider)?.id;
+  if (id == null) return null;
+  final money = ref.watch(buyMoneyProvider(id));
+  final safe = money?.safe;
+  final rows = ref.watch(allTransactionsProvider).value;
+  final bills = ref.watch(billsProvider);
+  final events = ref.watch(eventsProvider);
+  if (money == null ||
+      safe == null ||
+      rows == null ||
+      bills == null ||
+      events == null) {
+    return null;
+  }
+  final period = money.period;
+  final paidBills = {
+    for (final b in bills)
+      for (final p in b.payments) p.transactionId,
+  };
+  return forecast(
+    left: safe.left,
+    period: period,
+    last: Period.forMonthKey(
+      MonthKey.shift(period.key, -1),
+      ref.watch(salaryDayProvider).value,
+    ),
+    today: ref.watch(nowProvider),
+    bills: [
+      for (final BillFigures(:bill, :schedule) in bills)
+        if (bill.accountId == id)
+          for (final month in schedule.unpaidBefore(period.end))
+            (schedule.dueIn(month), bill.amountPaise),
+    ],
+    trips: [
+      for (final e in events)
+        if (e.event.accountId == id) e.plan,
+    ],
+    goals: sumPaise(money.goalsAside.map((g) => g.paise)),
+    everyday: [
+      for (final r in rows)
+        if (r.type == TransactionType.debit &&
+            r.eventId == null &&
+            !paidBills.contains(r.id))
+          (r.occurredAt, r.amountPaise),
+    ],
+  );
+});
+
+/// From every account's rows, as a shop is the same whichever one paid. Only
+/// categories that can still be picked.
+final categorySuggestionsProvider = Provider<CategorySuggestions>((ref) {
+  final categories = ref.watch(categoriesProvider).value ?? const <Category>[];
+  final names = {
+    for (final type in TransactionType.values)
+      type: {
+        for (final c in pickableCategories(categories, switch (type) {
+          TransactionType.debit => CategoryType.expense,
+          TransactionType.credit => CategoryType.income,
+        }))
+          c.id: c.name,
+      },
+  };
+  final rows =
+      [
+        for (final r
+            in ref.watch(everyAccountProvider).value ??
+                const <TransactionRow>[])
+          if (names[r.type]!.containsKey(r.categoryId)) r,
+      ]..sort((a, b) {
+        final byTime = b.occurredAt.compareTo(a.occurredAt);
+        return byTime != 0 ? byTime : b.id - a.id;
+      });
+  return CategorySuggestions([
+    for (final r in rows)
+      (
+        type: r.type,
+        title: rowTitle(
+          name: r.counterparty,
+          note: r.note,
+          categoryName: names[r.type]![r.categoryId],
+          type: r.type,
+        ),
+        category: r.categoryId!,
+      ),
+  ]);
+});
+
+/// The category to offer for [row], which has none; null for any other row.
+Category? suggestedFor(WidgetRef ref, TransactionRow row) {
+  if (row.categoryId != null) return null;
+  final id = ref
+      .watch(categorySuggestionsProvider)
+      .categoryFor(row.type, name: row.counterparty, note: row.note);
+  return (ref.watch(categoriesProvider).value ?? const <Category>[])
+      .where((c) => c.id == id)
+      .firstOrNull;
+}
 
 /// The reminders still to come, for iOS to show (SPEC 5.31), null until loaded.
 /// All of them each time, so one that was decided or deleted, or that a restored

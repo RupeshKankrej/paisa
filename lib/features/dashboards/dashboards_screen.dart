@@ -16,6 +16,7 @@ import '../../data/providers.dart';
 import '../../domain/budget.dart';
 import '../../domain/categories.dart';
 import '../../domain/dashboards.dart';
+import '../../domain/forecast.dart';
 import '../../domain/models.dart';
 import 'day_sheet.dart';
 import '../../core/theme/motion.dart';
@@ -37,9 +38,10 @@ FlBorderData _baseline(BuildContext context) => FlBorderData(
   ),
 );
 
-SideTitles _amountAxis() => SideTitles(
+SideTitles _amountAxis({bool minIncluded = true}) => SideTitles(
   showTitles: true,
   reservedSize: _axisWidth,
+  minIncluded: minIncluded,
   maxIncluded: false,
   getTitlesWidget: (value, meta) => _AxisText(Money.compact(value.round())),
 );
@@ -75,6 +77,7 @@ class DashboardsScreen extends ConsumerWidget {
       body: ListView(
         padding: listClearance(context),
         children: const [
+          _ForecastCard(),
           _WindowCards(),
           _DayWiseCard(),
           _DateRangeCard(),
@@ -119,6 +122,143 @@ class _ChartCard extends StatelessWidget {
                 child: Center(child: CircularProgressIndicator()),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What is left until the salary day (SPEC 5.34). Only ever the current period,
+/// so it does not swipe, and nothing without a salary.
+class _ForecastCard extends ConsumerWidget {
+  const _ForecastCard();
+
+  static String _pace(Forecast f) => switch (f.aDay) {
+    null =>
+      'Without everyday spending, as there is none to go by yet. '
+          'Bills, trips and goals are taken off.',
+    final paise =>
+      'After bills, trips and goals, and everyday spending of about '
+          '${Money.short((paise + 50) ~/ 100 * 100)} a day, '
+          'as ${f.lastPace ? 'last month' : 'so far this month'}.',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final f = ref.watch(forecastProvider);
+    if (f == null) return const SizedBox.shrink();
+    final palette = context.palette;
+    final caption = Theme.of(context).textTheme.bodySmall;
+    final below = f.belowOn;
+    final end = f.line.length - 1;
+    final heading = below == null
+        ? 'About ${Money.short(f.about)}'
+        : below == f.dayAt(0)
+        ? 'Below zero today'
+        : 'Below zero on ${Period.shortDate(below)}';
+    final color = below == null ? palette.income : palette.debit;
+    final billDays = [
+      for (final i in f.billsAt.toList()..sort()) Period.shortDate(f.dayAt(i)),
+    ];
+    return Card(
+      key: const Key('forecast-card'),
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Until salary day', style: caption),
+                Text(
+                  heading,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: below == null ? null : palette.debit,
+                  ),
+                ),
+                if (below == null)
+                  Text(
+                    'left on ${Period.shortDate(f.dayAt(end))}',
+                    style: caption,
+                  ),
+              ],
+            ),
+            Semantics(
+              label: [
+                '${Money.format(f.line.first)} left now',
+                if (billDays.isNotEmpty) 'Bills due ${billDays.join(', ')}',
+              ].join('. '),
+              child: ExcludeSemantics(
+                child: SizedBox(
+                  height: _chartHeight,
+                  child: LineChart(
+                    duration: context.motion(const Duration(milliseconds: 150)),
+                    LineChartData(
+                      minX: 0,
+                      maxX: end.toDouble(),
+                      minY: min(0, f.line.last) * 1.1,
+                      maxY: max(100, f.line.first) * 1.1,
+                      borderData: FlBorderData(show: false),
+                      gridData: const FlGridData(drawVerticalLine: false),
+                      // The built-in tooltip would show raw paise.
+                      lineTouchData: const LineTouchData(enabled: false),
+                      extraLinesData: ExtraLinesData(
+                        horizontalLines: [
+                          HorizontalLine(
+                            y: 0,
+                            color: palette.textSecondary,
+                            strokeWidth: 1,
+                          ),
+                        ],
+                      ),
+                      titlesData: _titles(
+                        left: _amountAxis(minIncluded: f.line.last >= 0),
+                        bottom: _bottomAxis(
+                          (i) =>
+                              i == 0 ? 'Today' : Period.shortDate(f.dayAt(i)),
+                          interval: max(1, (end / 4).ceil()).toDouble(),
+                        ),
+                      ),
+                      lineBarsData: [
+                        LineChartBarData(
+                          spots: [
+                            for (final (i, paise) in f.line.indexed)
+                              FlSpot(i.toDouble(), paise.toDouble()),
+                          ],
+                          color: color,
+                          barWidth: 2,
+                          dotData: FlDotData(
+                            checkToShowDot: (spot, _) =>
+                                f.billsAt.contains(spot.x.toInt()),
+                            getDotPainter: (_, _, _, _) => FlDotCirclePainter(
+                              radius: 5,
+                              color: palette.setAside,
+                              strokeWidth: 2,
+                              strokeColor: palette.surface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (billDays.isNotEmpty)
+              Row(
+                spacing: 8,
+                children: [
+                  _Swatch(palette.setAside),
+                  Expanded(child: Text('Bills due', style: caption)),
+                ],
+              ),
+            Text(_pace(f), style: caption),
           ],
         ),
       ),

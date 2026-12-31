@@ -92,14 +92,20 @@ class BillSchedule {
 
 DateTime _day(DateTime at) => DateTime(at.year, at.month, at.day);
 
-final _punctuation = RegExp(r'[^\p{L}\p{N}]', unicode: true);
+// Accents and vowel signs are part of a word; the mark that makes a character an
+// emoji is not.
+final _punctuation = RegExp(
+  r'[^\p{L}\p{M}\p{N}]|[\uFE00-\uFE0F\u20E3]',
+  unicode: true,
+);
+
+/// A name without case, spaces or punctuation, to compare it by.
+String plainName(String? name) =>
+    (name ?? '').toLowerCase().replaceAll(_punctuation, '');
 
 /// Compared without case or punctuation; an unknown payee is nobody's.
-bool samePayee(String? a, String? b) {
-  String plain(String? name) =>
-      (name ?? '').toLowerCase().replaceAll(_punctuation, '');
-  return plain(a).isNotEmpty && plain(a) == plain(b);
-}
+bool samePayee(String? a, String? b) =>
+    plainName(a).isNotEmpty && plainName(a) == plainName(b);
 
 /// How sure it is that a bank message pays a bill.
 enum BillFit { yes, ask, no }

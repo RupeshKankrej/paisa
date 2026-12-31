@@ -524,7 +524,15 @@ void main() {
   tearDown(() => db.close());
 
   List<String> shown(WidgetTester tester) => [
-    for (final text in tester.widgetList<Text>(find.byType(Text)))
+    for (final text in tester.widgetList<Text>(
+      // Nor the forecast, which those versions did not have.
+      find.byElementPredicate(
+        (e) =>
+            e.widget is Text &&
+            e.findAncestorWidgetOfExactType<Card>()?.key !=
+                const Key('forecast-card'),
+      ),
+    ))
       // Not the chart axes (₹50k, ₹0): their window moves with today's date.
       if (text.data case final data?
           when data.contains(RegExp(r'₹|%')) &&
