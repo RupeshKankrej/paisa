@@ -2,7 +2,7 @@
 
 ## Phase 27: Should I buy it? (2026-12-31)
 
-Status: built on branch `phase-27-buy-check` (from `phase-26-trips`), not merged or pushed. SPEC 5.31. **Not on the iPhone, which has Phase 26 (schema 13).**
+Status: built on branch `phase-27-buy-check` (from `phase-26-trips`), not merged or pushed. SPEC 5.31. On the iPhone since 2026-12-31.
 
 ### What was built
 - **The check:** name, price, category, want or need. It answers Not now, Wait, Sleep on it or Go ahead, names the rule, and lists every figure it used with a tick or a cross. The price is also given in days of salary.
@@ -42,6 +42,7 @@ Status: built on branch `phase-27-buy-check` (from `phase-26-trips`), not merged
 7. Settings → Accessibility → Touch → Back Tap: pick the shortcut "Should I buy it?".
 
 ### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`6998542`, schema 14), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it has not been launched yet: the upgrade to schema 14 happens at the first opening. The data was not read or copied. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
 - If Buy adds an expense by hand and its bank SMS comes later, there are two entries, as with any expense typed in (backlog).
 - While a trip runs, the check does not know that the purchase would join it, so it is too strict then (backlog).
 - Phase 26's trip joined by a real bank message, Phase 25's bill paid by one, and Phase 19's own checks are still open (below).
