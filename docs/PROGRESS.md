@@ -2,7 +2,7 @@
 
 ## Phase 29: Goals (2026-12-31)
 
-Status: built on branch `phase-29-goals` (from `main`), not merged or pushed. SPEC 5.33. Not on the iPhone yet.
+Status: built on branch `phase-29-goals` (from `main`), not merged or pushed. SPEC 5.33. On the iPhone since 2026-12-31.
 
 ### What was built
 - **Goals** on the Plan page: + → Goal, with name, emoji, colour, target, what is already saved, an amount for every month, the savings account it is kept in and the salary account that pays. The sheet says how many months it takes. Archive, and delete with Undo, which keeps the transfers.
@@ -46,7 +46,8 @@ Status: built on branch `phase-29-goals` (from `main`), not merged or pushed. SP
 7. Add the Goal widget.
 
 ### Open issues
-- Not installed. The profiles expire on 2027-01-06 at 00:45 IST, so an install before then should try to renew them.
+- Installed on the iPhone 15 on 2026-12-31 (`8ce0861`, schema 15), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it was not opened from here; the data was not read or copied. The upgrade and the figures are for Rupesh to check. The profiles were renewed and expire on 2027-01-07 at 15:31 IST.
+- After moving the old profiles aside, delete `build/ios/iphoneos` and `build/ios/Release-iphoneos` before building. Otherwise the widget and the Share Extension get the new profile without being signed again, and `codesign --verify --deep --strict` fails.
 - "Move to goal" can be used twice for one item, and a goal cannot be picked while marking a message as a transfer (backlog).
 - The simulator now also has a sample savings account, two sample goals and the Goal widget.
 - Still open from before: a ticked bill's bank message and the new month's message (Phase 28), Back Tap (Phase 27), a trip joined by a real bank message (Phase 26), a bill paid by one (Phase 25) and Phase 19's own checks.
