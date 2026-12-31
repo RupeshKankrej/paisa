@@ -69,7 +69,7 @@ A new setting must be put in one of the two lists in `sync_records.dart`; saving
 
 ### Open issues
 - Nothing in the app shows or uses the records yet, so a mistake in them would only be seen in Phase 23.
-- Installed on the iPhone 15 on 2026-12-31 (`52cc44a`, schema 16), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. The figures are for Rupesh to check. The profiles were renewed and expire on 2027-01-07 at 18:12 IST.
+- Installed on the iPhone 15 on 2026-12-31 (`52cc44a`, schema 16), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh confirmed the same day that the figures are right. They did not say which of the other steps above they tried. The profiles were renewed and expire on 2027-01-07 at 18:12 IST.
 - Still open from before: what Phases 30 and 31 list.
 
 ## Phase 31: Insights and the month review (2026-12-31)
