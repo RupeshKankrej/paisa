@@ -36,7 +36,7 @@ Status: built on branch `phase-25-bills` (from `phase-25-31-spec`), not merged o
 6. Leave Paisa open overnight and return to it: the daily amount is the new day's.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-31 (`634b549`, schema 12), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied, so the figures are for Rupesh to check. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
+- Installed on the iPhone 15 on 2026-12-31 (`634b549`, schema 12), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked it the same day and confirmed it shows correctly. Not yet seen on the phone: a real bank message paying a bill. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
 - The payee is matched to the letter apart from case and punctuation. If a bank writes one payee in two ways, Paisa asks each time.
 - Phase 19's own checks on the phone are still open (below).
 
