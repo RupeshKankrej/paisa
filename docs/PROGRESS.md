@@ -39,7 +39,7 @@ Status: built on branch `phase-26-trips` (from `phase-25-bills`), not merged or 
 7. Look at both charts and the emoji on the phone.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-31 (`2d2333e`, schema 13), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures the same day and confirmed they are all correct. Not yet confirmed on the phone: the trip steps above, such as a real bank message joining a trip. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
+- Installed on the iPhone 15 on 2026-12-31 (`2d2333e`, schema 13), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures the same day and confirmed they are all correct, then that the phase works correctly. They did not say whether a real bank message has joined a trip yet. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
 - With no salary account at all, there is no Plan page and so no way to add a trip (backlog).
 - Phase 25's bank message paying a bill, and Phase 19's own checks, are still open (below).
 
