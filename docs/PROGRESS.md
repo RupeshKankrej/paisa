@@ -2,7 +2,7 @@
 
 ## Phase 26: Trips and events (2026-12-31)
 
-Status: built on branch `phase-26-trips` (from `phase-25-bills`), not merged or pushed. SPEC 5.30. **Not on the iPhone, which has Phase 25 (schema 12).**
+Status: built on branch `phase-26-trips` (from `phase-25-bills`), not merged or pushed. SPEC 5.30. On the iPhone since 2026-12-31.
 
 ### What was built
 - **Trips and events** on the Plan page: + → Trip or event, with name, emoji, colour, budget, dates, who pays, and the two switches. A new one offers the expenses already dated on its days.
@@ -39,6 +39,7 @@ Status: built on branch `phase-26-trips` (from `phase-25-bills`), not merged or 
 7. Look at both charts and the emoji on the phone.
 
 ### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`2d2333e`, schema 13), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. The figures and the steps above are for Rupesh to check. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
 - With no salary account at all, there is no Plan page and so no way to add a trip (backlog).
 - Phase 25's bank message paying a bill, and Phase 19's own checks, are still open (below).
 
