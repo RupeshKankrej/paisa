@@ -7,6 +7,7 @@ enum BuyAnswer { notNow, wait, sleepOnIt, goAhead }
 /// The rules of SPEC 5.31, in the order they are tried.
 enum BuyRule {
   overSafe(BuyAnswer.notNow),
+  delaysGoal(BuyAnswer.wait),
   overLimit(BuyAnswer.wait),
   overWholeLimit(BuyAnswer.wait),
   dailyAmount(BuyAnswer.wait),
@@ -29,6 +30,7 @@ class BuyCheck {
     required this.price,
     required this.isNeed,
     required this.now,
+    this.goalsAside = 0,
     this.limitLeft,
     this.wholeLimit,
     this.sleepFrom = defaultSleepFrom,
@@ -38,6 +40,9 @@ class BuyCheck {
   final int price;
   final bool isNeed;
   final SafeToSpend now;
+
+  /// The part of what is set aside that is for goals.
+  final int goalsAside;
 
   /// What is left of the category's limit, and all of it; null without one.
   final int? limitLeft;
@@ -57,6 +62,10 @@ class BuyCheck {
   int? get limitAfter => limitLeft == null ? null : limitLeft! - price;
 
   bool get fitsSafe => price <= now.safe;
+
+  /// Whether it would fit without this period's goals, so with bills and trips
+  /// still covered.
+  bool get fitsWithoutGoals => price <= now.safe + goalsAside;
   bool get fitsLimit => limitLeft == null || price <= limitLeft!;
 
   /// Whether the daily amount falls by a quarter or more. The days are the same
@@ -70,7 +79,9 @@ class BuyCheck {
       now.safe <= 0 || !fitsSafe ? null : price * 100 ~/ now.safe;
 
   BuyRule get rule {
-    if (!fitsSafe) return BuyRule.overSafe;
+    if (!fitsSafe) {
+      return fitsWithoutGoals ? BuyRule.delaysGoal : BuyRule.overSafe;
+    }
     if (!fitsLimit) {
       return price > wholeLimit! ? BuyRule.overWholeLimit : BuyRule.overLimit;
     }
@@ -83,20 +94,28 @@ class BuyCheck {
   DateTime? askOn(Period period, DateTime today) => switch (rule) {
     BuyRule.overLimit || BuyRule.dailyAmount => period.end,
     BuyRule.bigWant => DateTime(today.year, today.month, today.day + 1),
-    BuyRule.overSafe || BuyRule.overWholeLimit || BuyRule.none => null,
+    BuyRule.overSafe ||
+    BuyRule.delaysGoal ||
+    BuyRule.overWholeLimit ||
+    BuyRule.none => null,
   };
 
-  /// The rule in words. [category] is the one with the limit.
-  String reason(String category) => switch (rule) {
-    BuyRule.overSafe =>
-      '${Money.short(price - now.safe)} more than is safe to spend',
-    BuyRule.overLimit =>
-      '${Money.short(-limitAfter!)} past your $category limit',
-    BuyRule.overWholeLimit => 'More than your whole $category limit',
-    BuyRule.dailyAmount => 'It takes $dailyDrop% off what you can spend a day',
-    BuyRule.bigWant => 'It is a want of ${Money.short(sleepFrom)} or more',
-    BuyRule.none => 'It fits what is safe to spend',
-  };
+  /// The rule in words. [category] is the one with the limit, and [goals] are
+  /// those with something set aside.
+  String reason(String category, [List<String> goals = const []]) =>
+      switch (rule) {
+        BuyRule.overSafe =>
+          '${Money.short(price - now.safe)} more than is safe to spend',
+        BuyRule.delaysGoal =>
+          'It would delay ${goals.length == 1 ? goals.single : 'your goals'}',
+        BuyRule.overLimit =>
+          '${Money.short(-limitAfter!)} past your $category limit',
+        BuyRule.overWholeLimit => 'More than your whole $category limit',
+        BuyRule.dailyAmount =>
+          'It takes $dailyDrop% off what you can spend a day',
+        BuyRule.bigWant => 'It is a want of ${Money.short(sleepFrom)} or more',
+        BuyRule.none => 'It fits what is safe to spend',
+      };
 }
 
 /// '3.4 days of salary', a day being a thirtieth of it.

@@ -1,6 +1,7 @@
 import '../../core/money.dart';
 import '../../core/period.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/accounts.dart';
 import '../../domain/budget.dart';
@@ -163,13 +164,14 @@ String aiReport(WorkbookData data, DateTime now) {
   }
   out.writeln('```');
 
+  final goals = {for (final g in data.goals) g.goal.id: g.goal.name};
   if (data.transfers.isNotEmpty) {
     out
       ..writeln()
       ..writeln('## Transfers between my accounts')
       ..writeln()
       ..writeln('```csv')
-      ..writeln('date,amount,from,to,note');
+      ..writeln('date,amount,from,to,note${goals.isEmpty ? '' : ',goal'}');
     final transfers = data.transfers.toList()
       ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
     for (final t in transfers) {
@@ -180,6 +182,7 @@ String aiReport(WorkbookData data, DateTime now) {
           accounts[t.fromAccount] ?? '',
           accounts[t.toAccount] ?? '',
           t.note ?? '',
+          if (goals.isNotEmpty) goals[t.goalId] ?? '',
         ].map(csvField).join(','),
       );
     }
@@ -243,6 +246,37 @@ String aiReport(WorkbookData data, DateTime now) {
         '| ${_date(e.plan.start)} | ${_date(e.plan.end)} '
         '| ${_rupees(e.event.budgetPaise)} | ${_rupees(e.plan.spent)} '
         '| ${e.event.outsideLimits ? 'no' : 'yes'} |',
+      );
+    }
+  }
+
+  if (data.goals.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('## Savings goals')
+      ..writeln()
+      ..writeln(
+        'Each is kept in a savings account and fed by the transfers above that '
+        'name it. What is saved is part of that account, not extra money.',
+      )
+      ..writeln()
+      ..writeln(
+        '| Goal | Kept in | Paid by | Target | Saved | Planned a month '
+        '| State |',
+      )
+      ..writeln('| --- | --- | --- | --- | --- | --- | --- |');
+    for (final GoalFigures(:goal, :plan) in data.goals) {
+      out.writeln(
+        '| ${_cell(goal.name)} '
+        '| ${_cell(accounts[goal.accountId] ?? '')} '
+        '| ${_cell(accounts[goal.fromAccountId] ?? '')} '
+        '| ${_rupees(plan.target)} | ${_rupees(plan.saved)} '
+        '| ${_rupees(plan.planned)} '
+        '| ${goal.isArchived
+            ? 'archived'
+            : plan.isReached
+            ? 'reached'
+            : 'saving'} |',
       );
     }
   }

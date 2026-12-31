@@ -1,5 +1,57 @@
 # Progress
 
+## Phase 29: Goals (2026-12-31)
+
+Status: built on branch `phase-29-goals` (from `main`), not merged or pushed. SPEC 5.33. On the iPhone since 2026-12-31.
+
+### What was built
+- **Goals** on the Plan page: + → Goal, with name, emoji, colour, target, what is already saved, an amount for every month, the savings account it is kept in and the salary account that pays. The sheet says how many months it takes. Archive, and delete with Undo, which keeps the transfers.
+- **Transfers** have a goal chip when either account keeps a goal, and their row names it.
+- **Set aside and safe to spend** include what is still to transfer this month. A planned transfer lowers "left" and "set aside" together.
+- **Accounts:** each goal with a bar under its account, and a line in red when they add up to more than the balance.
+- **Should I buy it?** says Wait, "It would delay New laptop", when only the goals are in the way. After a Not now, Make it a goal. Skipped items on the waiting list have Move to goal, which opens a transfer filled in.
+- **Trips** paid by savings can start their budget at what a goal has saved.
+- **Goal widget**, small, with a ring.
+- **Exports:** JSON and backup, a Goal column in Excel's transfers, and a list of goals in the AI report. CSV is unchanged.
+- **Data:** schema 15 adds `goals`, and `goal_id` to `transfers`. The sums are in `lib/domain/goals.dart`.
+
+### Decisions
+- **What the target lacks is taken from before this month's transfers.** Read literally, the spec would release the rest of the last stretch as soon as part of it was paid: with 2,000 to go, paying 1,200 must leave 800 set aside, not nothing.
+- Only transfers from the salary account that pays for the goal count as paid. Money taken back out does not undo a payment.
+- The widget shows the goal closest to its target, as nothing in the spec picks one. A goal of the default account is one it pays for or keeps.
+- A trip keeps no link to the goal its budget came from: the spec gives `events` no such column.
+- Make it a goal proposes a tenth of the salary a month, in whole hundreds of rupees and never more than the price. The goal takes the item's place on the waiting list; Undo swaps them back.
+- "Would delay" has no date of its own, as next month's plan sets the same money aside again.
+- A goal with transfers cannot move to another savings account, or they would stop counting. A transfer moved to other accounts leaves its goal.
+- With no savings account the goal sheet offers to add one.
+- An account that keeps or pays for a goal can be archived but not deleted, as with bills.
+- Settings → Bills, loans and trips is now "Bills, trips and goals".
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 682 passed, 3 skipped, as they need the private Quanto file. Formatting is clean.
+- Worked by hand: 50,000 salary, 5,000 spent and 10,000 planned is 35,000 safe. Transferring 4,000 and then 6,000 leaves it at 35,000; 1,000 more takes 1,000 off it. Spending, balances and the combined total do not change with a goal.
+- `test/fixtures/schema_14.sql` was recorded from the Phase 28 build before any change, and showed the same amounts as schema 13. After the upgrade every amount is the same, for both accounts. Backups from schema 5 to 14 restore.
+- Swift: 17 tests passed on an iOS simulator, 2 of them new. The app builds for the simulator and, unsigned, as a release for the phone.
+- Rendered with invented data: Accounts, Budget, Plan, the goal sheet, the waiting list, the goal picker and the transfer sheet, in dark on an iPhone 15, in light on an SE, and at 1.35x text on the SE. No overflow. These renders use a real font, which the tests' own is not, and draw emoji as boxes.
+- **Run on a simulator** (iPhone 18 Pro, iOS 27.2) over the Phase 28 build: its sample data upgraded in place, and Budget, Plan and the Goal widget showed two invented goals correctly. The goals were put in the database directly; making one by hand was only done in the widget tests.
+- **Not run on a phone.** Not seen: the widget reached, without a goal, or with very long names, and the emoji keyboard on the goal sheet.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure and tab is as before; Settings has "Bills, trips and goals".
+2. Plan → + → Goal. Safe to spend drops by the monthly amount, and the savings account has the goal under it on Accounts.
+3. Transfer to that account and set the goal chip. Safe to spend does not move, and the goal's bar does.
+4. For a transfer that came as a bank message: Mark as transfer, then open it and set the chip.
+5. Check something a little above safe to spend: "It would delay" your goal. Then something far above it: Make it a goal, and Undo.
+6. Delete the goal: the transfers are still there. Undo brings it back.
+7. Add the Goal widget.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`8ce0861`, schema 15), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it was not opened from here; the data was not read or copied. Rupesh opened it and confirmed the same day that the figures are right after the upgrade. Not yet confirmed on the phone: a goal, a transfer to one, and the Goal widget. The profiles were renewed and expire on 2027-01-07 at 15:31 IST.
+- After moving the old profiles aside, delete `build/ios/iphoneos` and `build/ios/Release-iphoneos` before building. Otherwise the widget and the Share Extension get the new profile without being signed again, and `codesign --verify --deep --strict` fails.
+- "Move to goal" can be used twice for one item, and a goal cannot be picked while marking a message as a transfer (backlog).
+- The simulator now also has a sample savings account, two sample goals and the Goal widget.
+- Still open from before: a ticked bill's bank message and the new month's message (Phase 28), Back Tap (Phase 27), a trip joined by a real bank message (Phase 26), a bill paid by one (Phase 25) and Phase 19's own checks.
+
 ## Phase 28: New widgets (2026-12-31)
 
 Status: built on branch `phase-28-widgets` (from `phase-27-buy-check`), not merged or pushed. SPEC 5.32. On the iPhone since 2026-12-31.

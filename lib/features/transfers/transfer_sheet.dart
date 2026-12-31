@@ -11,19 +11,24 @@ import '../../core/money.dart';
 import '../../core/period.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../expenses/entries.dart';
 import '../budgets/category_picker.dart';
+import '../goals/goal_sheet.dart';
 import '../settings/account_picker.dart';
 
 /// Adds a transfer starting on [from] and [to], or edits [existing] (SPEC
-/// 5.21), then shows the month it is in. [onDelete] adds a delete button.
+/// 5.21), then shows the month it is in. A new one can start on [amount] and
+/// [goal]. [onDelete] adds a delete button.
 Future<void> openTransferSheet(
   BuildContext context,
   WidgetRef ref, {
   Transfer? existing,
   int? from,
   int? to,
+  int? amount,
+  int? goal,
   VoidCallback? onDelete,
 }) async {
   final open = ref.read(transactionSheetOpenProvider.notifier);
@@ -37,6 +42,8 @@ Future<void> openTransferSheet(
       existing,
       from ?? existing!.fromAccount,
       to ?? existing!.toAccount,
+      amount ?? existing?.amountPaise,
+      goal ?? existing?.goalId,
       onDelete,
     ),
   ).whenComplete(() => open.state = false);
@@ -48,11 +55,20 @@ Future<void> openTransferSheet(
 }
 
 class _TransferSheet extends ConsumerStatefulWidget {
-  const _TransferSheet(this.existing, this.from, this.to, this.onDelete);
+  const _TransferSheet(
+    this.existing,
+    this.from,
+    this.to,
+    this.amount,
+    this.goal,
+    this.onDelete,
+  );
 
   final Transfer? existing;
   final int from;
   final int to;
+  final int? amount;
+  final int? goal;
   final VoidCallback? onDelete;
 
   @override
@@ -61,9 +77,10 @@ class _TransferSheet extends ConsumerStatefulWidget {
 
 class _TransferSheetState extends ConsumerState<_TransferSheet> {
   late final _note = TextEditingController(text: widget.existing?.note);
-  late var _amount = widget.existing == null
+  late var _amount = widget.amount == null
       ? ''
-      : Money.keypadText(widget.existing!.amountPaise);
+      : Money.keypadText(widget.amount!);
+  late var _goalId = widget.goal;
   late var _from = widget.from;
   late var _to = widget.to;
   // Holds the time of day too: kept on edit, and "now" for a new one.
@@ -107,6 +124,23 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
     setState(() => from ? _from = picked : _to = picked);
   }
 
+  /// The goals kept in either account, and the one it has.
+  List<GoalFigures> _goalsHere(List<GoalFigures>? all) => [
+    for (final g in all ?? const <GoalFigures>[])
+      if (g.goal.accountId == _from || g.goal.accountId == _to)
+        if (!g.goal.isArchived || g.goal.id == _goalId) g,
+  ];
+
+  Future<void> _pickGoal(List<GoalFigures> goals, int? selected) async {
+    final picked = await showGoalPicker(
+      context,
+      goals: goals,
+      selected: selected,
+      none: true,
+    );
+    if (picked != null && mounted) setState(() => _goalId = picked.id);
+  }
+
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -137,12 +171,15 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
     }
     final db = ref.read(databaseProvider);
     final note = _note.text.trim();
+    // One kept in neither account, as after changing them, is dropped.
+    final goals = _goalsHere(ref.read(goalsProvider));
     final row = TransfersCompanion(
       fromAccount: Value(_from),
       toAccount: Value(_to),
       amountPaise: Value(paise),
       occurredAt: Value(_date),
       note: Value(note.isEmpty ? null : note),
+      goalId: Value(goals.any((g) => g.goal.id == _goalId) ? _goalId : null),
     );
     final existing = widget.existing;
     existing == null
@@ -172,6 +209,8 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
       );
     }
 
+    final goals = _goalsHere(ref.watch(goalsProvider));
+    final goal = goals.where((g) => g.goal.id == _goalId).firstOrNull?.goal;
     final date = Period.shortDate(_date);
     final title = widget.existing == null ? 'Transfer' : 'Edit transfer';
     return KeypadSheet(
@@ -211,6 +250,18 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
               label: const Text('Swap'),
               onPressed: _swap,
             ),
+            if (goals.isNotEmpty)
+              ActionChip(
+                avatar: goal == null
+                    ? const Icon(Icons.savings_outlined, size: 18)
+                    : Text(goal.emoji, semanticsLabel: ''),
+                label: Text(
+                  goal?.name ?? 'Goal',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onPressed: () => _pickGoal(goals, goal?.id),
+              ),
             if (_messages.isNotEmpty)
               ActionChip(
                 avatar: const Icon(Icons.sms_outlined, size: 18),

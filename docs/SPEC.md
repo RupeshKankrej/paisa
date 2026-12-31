@@ -601,7 +601,7 @@ Salary accounts with a salary only, and only the current period. Other periods, 
 - **Skip this month.** Nothing is due and no expense is made.
 - **Not this bill** unlinks a payment and keeps the expense. Deleting the expense, or marking it as a transfer or an investment, makes the bill unpaid again; Undo links it back.
 
-**Plan page.** Opened from Budget's Set aside card, not a sixth tab, and from Settings → Bills, loans and trips, which is the way to add the first one. "Before <salary day>" lists the bills by due day with a circle, the due date, "Paid" or "Overdue", and instalments left; then the salary day; then trips and goals once their phases are built. + adds one.
+**Plan page.** Opened from Budget's Set aside card, not a sixth tab, and from Settings → Bills, trips and goals, which is the way to add the first one. "Before <salary day>" lists the bills by due day with a circle, the due date, "Paid" or "Overdue", and instalments left; then the salary day; then trips and goals once their phases are built. + adds one.
 
 **Budget.** The ring has three arcs of the salary: safe (`income`), set aside (amber `#F0C36A`; a darker amber in light, at least 3:1 on `bg`) and the rest, with a legend, as colour alone must not tell them apart. The centre reads "Safe to spend", the amount and "₹X a day, N days". The line under it keeps "₹X left of ₹Y" and the way to edit the salary. Then the Set aside card, then the category limits as they are. When safe to spend is negative the centre says "Short by ₹X" in `debit` and there is no daily amount.
 
@@ -717,13 +717,17 @@ The unread line itself is the tick: a widget that is drawn again finds it there,
 
 **Transfers.** The transfer sheet has a goal chip when the savings account has goals. A transfer has at most one. Nothing else feeds a goal: income straight into savings is not in one until the user says so by editing its start.
 
-**Set aside** = the smaller of the planned amount and what the target still lacks, less what its salary account transferred to it in this period, never below zero. A planned transfer therefore lowers "left" and "set aside" together, and "safe to spend" stays.
+**Set aside** = the smaller of the planned amount and what the target still lacks, less what its salary account transferred to it in this period, never below zero. What it lacks is taken as it was before those transfers, or paying a part of the last stretch would release the rest. An archived goal, or one with nothing planned, sets nothing aside. A planned transfer therefore lowers "left" and "set aside" together, and "safe to spend" stays.
 
-**Where it shows.** Tiles on the Plan page, a line with a bar under its account on the Accounts tab, and a small **Goal** widget with a ring. No balance and no total changes. When the goals of an account add up to more than its balance, the account says so.
+**Where it shows.** Tiles on the Plan page, a line with a bar under its account on the Accounts tab, and a small **Goal** widget with a ring. The widget shows the default account's goal closest to its target, or a reached one when there is no other; `widget_summary.json` gains `goal`: name, emoji, saved and target, or null. No balance and no total changes. When the goals of an account add up to more than its balance, the account says so.
 
-**With the others.** A trip whose account is a savings one can name a goal kept there: its budget starts as what is saved, and nothing is set aside for the trip. The waiting list and the buying check gain their goal buttons and rule (5.31).
+**With the others.** A trip whose account is a savings one can name a goal kept there: its budget starts as what is saved, and nothing is set aside for the trip. The goal only fills in the budget; the trip keeps no link to it. The waiting list and the buying check gain their goal buttons and rule (5.31).
 
-A reached goal has nothing more set aside. Deleting one keeps its transfers, unmarked, with Undo.
+"Make it a goal" proposes a tenth of the salary a month, in whole hundreds of rupees; the goal then takes the item's place on the waiting list. "Move to goal" is on skipped items: the transfer is for the price that was not spent.
+
+A reached goal has nothing more set aside. Deleting one keeps its transfers, unmarked, with Undo. Archiving one, as when its money has been used, takes it off Accounts, the widget and set aside.
+
+**Exports.** JSON and backup carry it. Excel's transfers gain a Goal column, and the AI report lists the goals.
 
 ### 5.34 Forecast and category suggestions (Phase 30)
 

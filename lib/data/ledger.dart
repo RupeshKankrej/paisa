@@ -6,6 +6,7 @@ import '../domain/bills.dart';
 import '../domain/budget.dart';
 import '../domain/events.dart';
 import '../domain/fund_prices.dart';
+import '../domain/goals.dart';
 import '../domain/holdings.dart';
 import '../domain/models.dart';
 import '../domain/parser/parser.dart';
@@ -178,6 +179,47 @@ extension EventsOf on AppDatabase {
   }
 }
 
+/// A goal with the transfers that feed it (SPEC 5.33).
+class GoalFigures {
+  /// The list may hold other transfers too.
+  GoalFigures(this.goal, Iterable<Transfer> transfers)
+    : transfers = [
+        ...transfers.where(
+          (t) => t.goalId == goal.id && t.touches(goal.accountId),
+        ),
+      ];
+
+  final Goal goal;
+  final List<Transfer> transfers;
+
+  late final plan = GoalPlan(
+    target: goal.targetPaise,
+    start: goal.startPaise,
+    planned: goal.plannedPaise,
+    moves: [
+      for (final t in transfers)
+        (
+          at: t.occurredAt,
+          paise: t.effectOn(goal.accountId),
+          bySalary: t.fromAccount == goal.fromAccountId,
+        ),
+    ],
+  );
+}
+
+extension GoalsOf on AppDatabase {
+  Future<List<GoalFigures>> goalFigures() async {
+    final all = await select(transfers).get();
+    return [for (final g in await watchGoals().first) GoalFigures(g, all)];
+  }
+}
+
+/// Those kept in [account] that are not archived.
+List<GoalFigures> goalsIn(Iterable<GoalFigures> goals, int? account) => [
+  for (final g in goals)
+    if (g.goal.accountId == account && !g.goal.isArchived) g,
+];
+
 /// Spending per category on events kept out of the monthly limits.
 Map<int?, int> outsideLimits(
   Iterable<TransactionRow> rows,
@@ -194,12 +236,13 @@ Map<int?, int> outsideLimits(
   ]);
 }
 
-/// What [account]'s bills and events set aside until [period] ends, or null
-/// when nothing is planned: no bill that is not archived and no event that has
-/// not ended.
+/// What [account]'s bills, events and goals set aside until [period] ends, or
+/// null when nothing is planned: no bill that is not archived, no event that has
+/// not ended, and no goal with a planned amount that is not archived.
 int? setAsideFor(
   Iterable<BillFigures> bills,
   Iterable<EventFigures> events,
+  Iterable<GoalFigures> goals,
   int? account,
   Period period,
   DateTime today,
@@ -212,6 +255,9 @@ int? setAsideFor(
       if (e.event.accountId == account &&
           e.plan.phase(today) != EventPhase.ended)
         e.plan.setAside(period, today),
+    for (final GoalFigures(:goal, :plan) in goals)
+      if (goal.fromAccountId == account && !goal.isArchived && plan.planned > 0)
+        plan.setAside(period),
   ];
   return parts.isEmpty ? null : sumPaise(parts);
 }

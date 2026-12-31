@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +16,7 @@ import '../../domain/balances.dart';
 import '../../domain/budget.dart';
 import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
+import '../goals/goal_sheet.dart';
 import '../investments/holdings_screen.dart';
 import '../transfers/transfer_sheet.dart';
 import 'account_edit_sheet.dart';
@@ -99,8 +102,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
       period,
     );
     final holdings = ref.watch(holdingsProvider);
+    final goals = ref.watch(goalsProvider);
     // A total of only some of it would jump as the rest loads.
-    if (ledgers.values.contains(null) || holdings == null) {
+    if (ledgers.values.contains(null) || holdings == null || goals == null) {
       return const Center(child: CircularProgressIndicator());
     }
     int spentIn(Account a) => sumPaise(spendOf(rowsOf(rows, a.id)).values);
@@ -128,6 +132,27 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
             ? 'spent this month'
             : 'left this month',
       );
+    }
+
+    // The goals kept in [a], and whether they come to more than it holds.
+    List<Widget> goalLines(Account a) {
+      final kept = goalsIn(goals, a.id);
+      final balance = ledgers[a.id]?.balance;
+      final over = balance == null
+          ? 0
+          : sumPaise(kept.map((g) => max(0, g.plan.saved))) - balance;
+      return [
+        for (final g in kept) GoalTile(g, nested: true),
+        if (kept.isNotEmpty && over > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 16, 12),
+            child: Text(
+              'These goals add up to ${Money.format(over)} more than the '
+              'balance.',
+              style: TextStyle(fontSize: 13, color: context.palette.debit),
+            ),
+          ),
+      ];
     }
 
     final defaultId = ref.watch(defaultAccountIdProvider).value;
@@ -182,7 +207,12 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     Column(
                       key: ValueKey(a.id),
                       mainAxisSize: MainAxisSize.min,
-                      children: [if (i > 0) const Divider(), tile(a)],
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (i > 0) const Divider(),
+                        tile(a),
+                        ...goalLines(a),
+                      ],
                     ),
                 ],
               ),

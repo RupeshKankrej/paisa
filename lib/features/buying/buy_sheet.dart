@@ -11,11 +11,14 @@ import '../../core/period.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/providers.dart';
+import '../../domain/budget.dart';
 import '../../domain/buy_check.dart';
+import '../../domain/goals.dart';
 import '../../domain/models.dart';
 import '../budgets/category_edit_sheet.dart';
 import '../budgets/category_picker.dart';
 import '../expenses/transaction_sheet.dart';
+import '../goals/goal_sheet.dart';
 import '../settings/account_picker.dart';
 
 /// What was done in the sheet, to say so once it has closed.
@@ -177,6 +180,29 @@ class _BuySheetState extends ConsumerState<_BuySheet> with LookFields {
     );
     if (saved && mounted) Navigator.of(context).pop();
   }
+
+  /// The goal takes the item's place on the waiting list.
+  Future<void> _makeGoal(int salary) => _run((db) async {
+    final wish = widget.existing;
+    final title = name.text.trim();
+    final made = await showGoalSheet(
+      context,
+      account: _accountId,
+      name: title,
+      emoji: emoji,
+      target: _paise,
+      planned: proposedPlan(_paise, salary),
+    );
+    if (made == null) return null;
+    if (wish != null) await db.deleteWish(wish.id);
+    return (
+      text: '$title is a goal now. It is on the Plan page.',
+      undo: () => db.transaction(() async {
+        await db.deleteGoal(made.id);
+        if (wish != null) await db.restoreWish(wish);
+      }),
+    );
+  });
 
   Future<void> _delete(Wish wish) => _run((db) async {
     await db.deleteWish(wish.id);
@@ -408,6 +434,7 @@ class _BuySheetState extends ConsumerState<_BuySheet> with LookFields {
       price: _paise,
       isNeed: _isNeed,
       now: safe,
+      goalsAside: sumPaise(money.goalsAside.map((g) => g.paise)),
       wholeLimit: limit,
       limitLeft: limit == null
           ? null
@@ -465,7 +492,12 @@ class _BuySheetState extends ConsumerState<_BuySheet> with LookFields {
             style: Theme.of(context).textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.w600),
           ),
-          Text(check.reason(category?.name ?? ''), textAlign: TextAlign.center),
+          Text(
+            check.reason(category?.name ?? '', [
+              for (final g in money.goalsAside) g.name,
+            ]),
+            textAlign: TextAlign.center,
+          ),
         ],
       ),
       GroupedCard(
@@ -497,6 +529,11 @@ class _BuySheetState extends ConsumerState<_BuySheet> with LookFields {
           ),
         ],
       ),
+      if (answer == BuyAnswer.notNow)
+        SecondaryButton(
+          label: 'Make it a goal',
+          onPressed: () => _makeGoal(money.salary!),
+        ),
       if (go)
         _PrimaryButton(label: 'I bought it', onPressed: _buy)
       else
@@ -509,7 +546,7 @@ class _BuySheetState extends ConsumerState<_BuySheet> with LookFields {
     final (now, after) = (check.now, check.after);
     String amount(int paise) =>
         paise < 0 ? 'Short by ${Money.short(-paise)}' : Money.short(paise);
-    final others = now.setAside - money.billsAside;
+    final trips = now.setAside - money.billsAside - check.goalsAside;
     return [
       _Figure(
         ok: check.fitsSafe,
@@ -545,12 +582,21 @@ class _BuySheetState extends ConsumerState<_BuySheet> with LookFields {
               : 'No longer covered',
           amount: Money.short(money.billsAside),
         ),
-      if (others > 0)
+      if (trips > 0)
+        _Figure(
+          ok: check.fitsWithoutGoals,
+          label: 'Set aside for trips',
+          detail: check.fitsWithoutGoals
+              ? 'Still covered'
+              : 'No longer covered',
+          amount: Money.short(trips),
+        ),
+      if (check.goalsAside > 0)
         _Figure(
           ok: check.fitsSafe,
-          label: 'Set aside for trips',
+          label: 'Set aside for goals',
           detail: check.fitsSafe ? 'Still covered' : 'No longer covered',
-          amount: Money.short(others),
+          amount: Money.short(check.goalsAside),
         ),
       if (check.isBigWant)
         _Figure(

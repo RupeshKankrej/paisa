@@ -61,6 +61,10 @@ final _schema12 = File('test/fixtures/schema_12.sql').readAsStringSync();
 /// a row that was in a trip.
 final _schema13 = File('test/fixtures/schema_13.sql').readAsStringSync();
 
+/// After the Phase 28 build, which is on the iPhone. The same, with one thing on
+/// the waiting list and one skipped.
+final _schema14 = File('test/fixtures/schema_14.sql').readAsStringSync();
+
 /// What that build showed for its savings account. Recorded by running it.
 const _savingsBefore = <String, List<String>>{
   'Activity 2026-11': [
@@ -756,15 +760,21 @@ void main() {
     });
   }
 
-  // Recorded in the same way. The phone has schema 13.
+  // Recorded in the same way. The Phase 28 build, whose schema 14 is on the
+  // phone, showed the same amounts.
   final phase26 = jsonDecode(
     File('test/fixtures/schema_13_shown.json').readAsStringSync(),
   ) as Map<String, dynamic>;
-  for (final account in [1, 2]) {
-    testWidgets('from schema 13, account $account shows what it did', (
+  for (final (schema, sql, account) in [
+    for (final account in [1, 2]) ...[
+      (13, _schema13, account),
+      (14, _schema14, account),
+    ],
+  ]) {
+    testWidgets('from schema $schema, account $account shows what it did', (
       tester,
     ) async {
-      final old = opened(_schema13);
+      final old = opened(sql);
       addTearDown(old.close);
       await old.setCurrentAccount(account);
       expect(
@@ -780,6 +790,29 @@ void main() {
       );
     });
   }
+
+  test('schema 14 to 15 adds an empty table and changes no row', () async {
+    final v14 = opened(_schema14);
+    addTearDown(v14.close);
+    for (final table in v14.allTables) {
+      expect(
+        await v14.select(table).get(),
+        hasLength(
+          'INSERT INTO "${table.actualTableName}" '
+              .allMatches(_schema14)
+              .length,
+        ),
+        reason: table.actualTableName,
+      );
+    }
+    final transfers = await v14.select(v14.transfers).get();
+    expect(transfers.map((t) => t.goalId).toSet(), {null});
+    // It takes rows, with their links.
+    final goal = await v14.saveGoal(_goal(2));
+    await v14.updateTransfer(1, TransfersCompanion(goalId: Value(goal)));
+    expect((await v14.goalFigures()).single.plan.saved, 2000000);
+    expect(await v14.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+  });
 
   test('schema 13 to 14 adds an empty table and changes no row', () async {
     final v13 = opened(_schema13);
@@ -1119,6 +1152,7 @@ void main() {
     (11, _schema11),
     (12, _schema12),
     (13, _schema13),
+    (14, _schema14),
   ]) {
     test(
       'a schema $version backup restores over accounts made since',
@@ -1167,12 +1201,14 @@ void main() {
           ),
         );
         await live.setBalance(savings, 100, DateTime(2026));
+        final goal = await live.saveGoal(_goal(savings));
         await live.addTransfer(
           TransfersCompanion.insert(
             fromAccount: 1,
             toAccount: savings,
             amountPaise: 1,
             occurredAt: DateTime(2026),
+            goalId: Value(goal),
           ),
         );
         final fund = await live.addHolding(
@@ -1248,7 +1284,11 @@ void main() {
           await live.select(live.events).get(),
           hasLength(version >= 13 ? 3 : 0),
         );
-        expect(await live.select(live.wishes).get(), isEmpty);
+        expect(
+          await live.select(live.wishes).get(),
+          hasLength(version >= 14 ? 2 : 0),
+        );
+        expect(await live.select(live.goals).get(), isEmpty);
         expect(
           await live.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,
@@ -1257,6 +1297,17 @@ void main() {
     );
   }
 }
+
+GoalsCompanion _goal(int savings) => GoalsCompanion.insert(
+  accountId: savings,
+  fromAccountId: 1,
+  name: 'New laptop',
+  emoji: '💻',
+  color: 1,
+  targetPaise: 100,
+  startPaise: 0,
+  plannedPaise: 10,
+);
 
 class _NoMigration extends QueryExecutorUser {
   _NoMigration(this.schemaVersion);

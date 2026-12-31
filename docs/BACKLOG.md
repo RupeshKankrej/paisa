@@ -77,3 +77,8 @@
 - The four older widgets do not know a bill ticked on Coming up until Paisa is opened, so "Left" and "Spent" lag behind it (Phase 28 leaves them as they are).
 - A tap on Coming up or Trip opens Budget, not the Plan page or the trip itself, which have no link of their own.
 - The message after Remind me or Skip it covers half of Budget's + button for five seconds, as Budget has no messenger of its own.
+- A goal picked while marking a bank message as a transfer. Today the transfer is opened afterwards and its goal chip set (Phase 29).
+- A Transfer button on a goal itself. Today it starts from Accounts, with the goal chip (Phase 29).
+- Choose which goal the widget shows, instead of the one closest to its target (Phase 29).
+- "Move to goal" can be used twice for one skipped item, as nothing records that its price was moved (Phase 29).
+- An archived savings account does not list its goals on Accounts; they are still on the Plan page (Phase 29).

@@ -6,11 +6,14 @@ import '../../app/shell_widgets.dart';
 import '../../core/money.dart';
 import '../../core/period.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/budget.dart';
 import '../../domain/buy_check.dart';
 import '../../domain/models.dart';
 import '../budgets/category_picker.dart';
+import '../goals/goal_sheet.dart';
+import '../transfers/transfer_sheet.dart';
 import 'buy_sheet.dart';
 
 Future<void> openWaitingList(BuildContext context, int account) => Navigator.of(
@@ -47,6 +50,27 @@ class WaitingListScreen extends ConsumerWidget {
     await ref
         .read(databaseProvider)
         .setSetting(sleepFromKey, result.single?.toString());
+  }
+
+  /// Opens a transfer of what [wish] would have cost.
+  Future<void> _moveToGoal(
+    BuildContext context,
+    WidgetRef ref,
+    Wish wish,
+    List<GoalFigures> goals,
+  ) async {
+    final id = goals.length == 1
+        ? goals.single.goal.id
+        : (await showGoalPicker(context, goals: goals))?.id;
+    if (id == null || !context.mounted) return;
+    await openTransferSheet(
+      context,
+      ref,
+      from: accountId,
+      to: goals.firstWhere((g) => g.goal.id == id).goal.accountId,
+      amount: wish.pricePaise,
+      goal: id,
+    );
   }
 
   @override
@@ -92,7 +116,11 @@ class WaitingListScreen extends ConsumerWidget {
       ..sort(
         (a, b) => (a.askOn ?? a.createdAt).compareTo(b.askOn ?? b.createdAt),
       );
-    Widget tile(Wish w) => ListTile(
+    final goals = [
+      for (final g in ref.watch(goalsProvider) ?? const <GoalFigures>[])
+        if (!g.goal.isArchived && g.goal.accountId != accountId) g,
+    ];
+    Widget row(Wish w) => ListTile(
       leading: RingAvatar(w.emoji, null),
       title: NameAndAmounts(
         name: Column(
@@ -117,6 +145,24 @@ class WaitingListScreen extends ConsumerWidget {
       ),
       onTap: () => openBuyCheck(context, ref, account: accountId, wish: w),
     );
+    // The money not spent on a skipped one can go to a goal.
+    Widget tile(Wish w) =>
+        w.state != WishState.skipped || w.pricePaise == 0 || goals.isEmpty
+        ? row(w)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              row(w),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextButton.icon(
+                  icon: const Icon(Icons.savings_outlined, size: 18),
+                  label: const Text('Move to goal'),
+                  onPressed: () => _moveToGoal(context, ref, w, goals),
+                ),
+              ),
+            ],
+          );
     return ListView(
       padding: EdgeInsets.only(
         top: 8,
