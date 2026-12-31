@@ -13,7 +13,6 @@
 - Keep the month-wise amount axis visible while scrolling back; it sits at the newest end and scrolls away.
 - Widget tap opens Expenses on whichever month is picked in the app, which may differ from the month the widget shows.
 - Update SPEC 3.3 and 2.4: `home_widget` reloads the widget but cannot write `widget_summary.json`; our own channel does.
-- Lock-screen widget (`accessoryRectangular`, SPEC 6 nice-to-have).
 - Filter chips from SPEC 5.12 that have no behaviour yet: search, Monthly, sort. Add each with its feature.
 - Update SPEC 5.12 or the reference: the radii table says icon tiles 999, the screenshots show rounded squares.
 - Reconcile SPEC 5.12 "the budget pie becomes the Summary donut" with reference 03: the donut shows spend share, so slices match the % pills, and the 5.8 budget pie stays on Analytics, below the calendar (Phase 10).
@@ -59,3 +58,11 @@
 - Android home-screen widget and quick add (left out of Phase 21).
 - Bank emails read on Android itself, for a person who has no iPhone (SPEC 5.26). Matters once a friend with only Android joins.
 - What friends need to join: sign-in emails, a way to install, a privacy note (SPEC 5.28).
+- Check: with the phone in light and Paisa set to Dark, the add sheet opened by a widget link at launch can get the light background under white text. `showTransactionSheet` reads its colour once, before the saved appearance has loaded. Seen in a render on 2026-12-31, not on the iPhone.
+- Bills that are not monthly: weekly, quarterly, yearly (SPEC 5.29).
+- Offer a bill when the same payee is paid about the same amount three months in a row (SPEC 5.29).
+- Loan interest, and debts taken off the combined total (SPEC 5.29).
+- Another currency on a trip abroad (SPEC 5.30).
+- The price read from a shared product, where the text has one (SPEC 5.31).
+- A goal without a savings account (SPEC 5.33).
+- Ending the month review with a figure over the whole year (SPEC 5.35).

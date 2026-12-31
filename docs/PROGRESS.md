@@ -1,5 +1,15 @@
 # Progress
 
+## Planning: phases 25 to 31 (2026-12-31)
+
+Documents only, on branch `phase-25-31-spec` (from `phase-19-email-alerts`), not merged or pushed. No code changed and nothing to verify on the device.
+
+- **Added to SPEC:** bills and safe to spend (5.29), trips and events (5.30), Should I buy it? (5.31), new widgets (5.32), goals (5.33), forecast and category suggestions (5.34), insights (5.35), with their tables, shared-file fields and acceptance checks.
+- **Order:** 25 to 31 come before 22, so that their tables get permanent ids once.
+- **Decided while writing, for Rupesh to check:** nothing changes on screen until a first bill is added; a bill is linked by itself only when payee and amount both fit; a trip takes expenses from any account; bank messages get a suggested category but stay uncategorised until a tap; insights never say what or how much to invest.
+- **Open:** Phase 19 still waits for its checks on the phone and a real HDFC email. How reminders are sent (SPEC 8).
+
+
 ## Phase 19: Email alerts (2026-12-30)
 
 Status: built on branch `phase-19-email-alerts`, not merged or pushed. SPEC 5.24. **Not on the iPhone, which has Phase 18 (schema 10).** No real HDFC email has been seen, so **no email wording is confirmed.**
