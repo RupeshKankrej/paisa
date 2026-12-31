@@ -41,7 +41,7 @@ Status: built on branch `phase-30-forecast` (from `main`), not merged or pushed.
 5. With two or more: Accept all.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-31 (`3265628`, schema 15 as before), in place with `devicectl`, after a new backup by Rupesh. It was not opened from here, and the data was not read or copied. Not yet confirmed on the phone: the figures, and everything listed above. The profiles were not renewed.
+- Installed on the iPhone 15 on 2026-12-31 (`3265628`, schema 15 as before), in place with `devicectl`, after a new backup by Rupesh. It was not opened from here, and the data was not read or copied. Rupesh opened it and confirmed the same day that the figures are right. Not yet confirmed on the phone: the forecast, a suggestion in the add sheet, and the tick and Accept all on bank messages. The profiles were not renewed.
 - One large purchase raises the everyday pace for the rest of the month, as the spec counts every debit that is in no bill and no trip.
 - Accepting has no Undo; the category can be changed by opening the row (backlog).
 - Still open from before: a goal, a transfer to one and the Goal widget (Phase 29), a ticked bill's bank message and the new month's message (Phase 28), Back Tap (Phase 27), a trip joined by a real bank message (Phase 26), a bill paid by one (Phase 25) and Phase 19's own checks. The profiles expire on 2027-01-07 at 15:31 IST.
