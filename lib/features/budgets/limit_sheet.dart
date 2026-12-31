@@ -13,13 +13,15 @@ import '../../app/glass.dart';
 
 import 'package:flutter/services.dart';
 
-/// Opens the keypad for [category] in the selected period and saves the result.
+/// Opens the keypad for [category] in [inMonth], or else the selected period, and
+/// saves the result.
 Future<void> editCategoryLimit(
   BuildContext context,
   WidgetRef ref,
-  Category category,
-) async {
-  final month = ref.read(selectedMonthProvider);
+  Category category, {
+  String? inMonth,
+}) async {
+  final String month = inMonth ?? ref.read(selectedMonthProvider);
   final budgets = ref.read(budgetAmountsProvider).value ?? const {};
   final limits = expenseLimits(
     ref.read(categoriesProvider).value ?? const [],

@@ -24,17 +24,19 @@ Future<void> showBillSheet(
   BuildContext context, {
   required int account,
   BillFigures? existing,
+  int? amount,
 }) => showAppSheet<void>(
   context,
   useSafeArea: true,
-  builder: (_) => _BillSheet(account, existing),
+  builder: (_) => _BillSheet(account, existing, amount),
 );
 
 class _BillSheet extends ConsumerStatefulWidget {
-  const _BillSheet(this.account, this.existing);
+  const _BillSheet(this.account, this.existing, this.amount);
 
   final int account;
   final BillFigures? existing;
+  final int? amount;
 
   @override
   ConsumerState<_BillSheet> createState() => _BillSheetState();
@@ -57,7 +59,8 @@ class _BillSheetState extends ConsumerState<_BillSheet> with LookFields {
     final bill = widget.existing?.bill;
     name.text = bill?.name ?? '';
     emoji = bill?.emoji ?? _billEmoji;
-    _amount.text = bill == null ? '' : Money.keypadText(bill.amountPaise);
+    final amount = widget.amount ?? bill?.amountPaise;
+    _amount.text = amount == null ? '' : Money.keypadText(amount);
     _instalments.text = '${widget.existing?.schedule.instalmentsLeft ?? ''}';
   }
 

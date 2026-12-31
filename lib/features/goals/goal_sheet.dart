@@ -138,12 +138,14 @@ class GoalTile extends ConsumerWidget {
 /// What the goal sheet did. [deleted] has the transfers it unmarked.
 typedef GoalResult = ({int id, List<int>? deleted});
 
-/// Changes a goal, or deletes it with Undo.
+/// Changes a goal, starting on another [planned] if given, or deletes it with
+/// Undo.
 Future<void> editGoal(
   BuildContext context,
   WidgetRef ref,
-  GoalFigures figures,
-) async {
+  GoalFigures figures, {
+  int? planned,
+}) async {
   final goal = figures.goal;
   final db = ref.read(databaseProvider);
   final messenger = ScaffoldMessenger.of(context);
@@ -151,6 +153,7 @@ Future<void> editGoal(
     context,
     account: goal.fromAccountId,
     existing: figures,
+    planned: planned,
   );
   final ids = result?.deleted;
   if (ids == null || !messenger.mounted) return;
@@ -234,7 +237,7 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> with LookFields {
     color = _goal?.color ?? defaultCategoryColor;
     _target.text = text(_goal?.targetPaise ?? widget.target);
     _start.text = text(_goal?.startPaise);
-    _planned.text = text(_goal?.plannedPaise ?? widget.planned);
+    _planned.text = text(widget.planned ?? _goal?.plannedPaise);
   }
 
   @override

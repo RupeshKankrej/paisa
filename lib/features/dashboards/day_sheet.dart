@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/shell_widgets.dart';
 import '../../core/money.dart';
+import '../../core/period.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/providers.dart';
@@ -16,23 +17,42 @@ import '../../app/glass.dart';
 /// One day's expenses, from a tap on the Analytics calendar. Rows edit and
 /// swipe-delete as on Activity.
 Future<void> showDaySheet(BuildContext context, DateTime day) =>
-    showAppSheet<void>(
+    showExpensesSheet(
       context,
-      useSafeArea: true,
-      color: context.palette.bg, // so the card stands out on it
-      builder: (_) => _DaySheet(day),
+      title: dayLabel(day),
+      where: (r) => DateUtils.isSameDay(r.occurredAt, day),
+      none: 'No expenses on this day',
     );
 
-class _DaySheet extends ConsumerStatefulWidget {
-  const _DaySheet(this.day);
+/// Those of the current account's expenses that [where] picks. [dated] adds
+/// its day to each row.
+Future<void> showExpensesSheet(
+  BuildContext context, {
+  required String title,
+  required bool Function(TransactionRow) where,
+  String none = 'No expenses',
+  bool dated = false,
+}) => showAppSheet<void>(
+  context,
+  useSafeArea: true,
+  color: context.palette.bg, // so the card stands out on it
+  builder: (_) => _ExpensesSheet(title, where, none, dated),
+);
 
-  final DateTime day;
+class _ExpensesSheet extends ConsumerStatefulWidget {
+  const _ExpensesSheet(this.title, this.where, this.none, this.dated);
+
+  final String title;
+  final bool Function(TransactionRow) where;
+  final String none;
+  final bool dated;
 
   @override
-  ConsumerState<_DaySheet> createState() => _DaySheetState();
+  ConsumerState<_ExpensesSheet> createState() => _ExpensesSheetState();
 }
 
-class _DaySheetState extends ConsumerState<_DaySheet> with EntryDeletion {
+class _ExpensesSheetState extends ConsumerState<_ExpensesSheet>
+    with EntryDeletion {
   @override
   Widget build(BuildContext context) {
     final categories = {
@@ -40,11 +60,13 @@ class _DaySheetState extends ConsumerState<_DaySheet> with EntryDeletion {
         c.id: c,
     };
     final rows = [
-      for (final r in ref.watch(allTransactionsProvider).value ?? const [])
+      for (final r
+          in ref.watch(allTransactionsProvider).value ??
+              const <TransactionRow>[])
         if (r.type == TransactionType.debit &&
             !isDismissed(r) &&
-            DateUtils.isSameDay(r.occurredAt, widget.day))
-          r as TransactionRow,
+            widget.where(r))
+          r,
     ]..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
     final caption = Theme.of(context).textTheme.bodySmall;
     return FractionallySizedBox(
@@ -70,7 +92,7 @@ class _DaySheetState extends ConsumerState<_DaySheet> with EntryDeletion {
               ),
               const SizedBox(height: 12),
               Text(
-                dayLabel(widget.day),
+                widget.title,
                 style: const TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.w700,
@@ -88,12 +110,9 @@ class _DaySheetState extends ConsumerState<_DaySheet> with EntryDeletion {
               ),
               const SizedBox(height: 8),
               if (rows.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(48),
-                  child: Text(
-                    'No expenses on this day',
-                    textAlign: TextAlign.center,
-                  ),
+                Padding(
+                  padding: const EdgeInsets.all(48),
+                  child: Text(widget.none, textAlign: TextAlign.center),
                 )
               else
                 GroupedCard(
@@ -106,6 +125,9 @@ class _DaySheetState extends ConsumerState<_DaySheet> with EntryDeletion {
                         child: TransactionTile(
                           row: row,
                           category: categories[row.categoryId],
+                          under: widget.dated
+                              ? Period.shortDate(row.occurredAt)
+                              : null,
                           onTap: () => openTransactionSheet(
                             context,
                             ref,

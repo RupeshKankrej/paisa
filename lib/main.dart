@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/glass.dart';
 import 'app/router.dart';
 import 'core/theme/app_theme.dart';
+import 'data/insights.dart';
 import 'data/price_updates.dart';
 import 'data/providers.dart';
+import 'features/insights/review_screen.dart';
 
 void main() {
   runApp(const ProviderScope(child: PaisaApp()));
@@ -59,6 +61,21 @@ class _PaisaAppState extends ConsumerState<PaisaApp> {
       (_, json) => _setReminders(json),
       fireImmediately: true,
     );
+    ref.listenManual(newPeriodProvider, (_, period) {
+      if (period == null) return;
+      _startPeriod(period.key, period.review).catchError(
+        (Object e) => debugPrint('Month review failed: ${e.runtimeType}'),
+      );
+    }, fireImmediately: true);
+  }
+
+  // Noted before it is shown, so a review comes once whatever becomes of it.
+  Future<void> _startPeriod(String key, String? review) async {
+    await ref.read(databaseProvider).setSetting(seenPeriodKey, key);
+    final context = router.routerDelegate.navigatorKey.currentContext;
+    if (review != null && context != null && context.mounted) {
+      openReview(context, review);
+    }
   }
 
   void _setReminders(String? json) {
