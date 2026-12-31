@@ -215,11 +215,11 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-              // Budget has a way in only once there is a bill.
+              // Budget has a way in only once something is planned.
               if (billAccount != null)
                 _Row(
                   icon: Icons.receipt_outlined,
-                  title: 'Bills and loans',
+                  title: 'Bills, loans and trips',
                   onTap: () => openPlan(context, billAccount.id),
                 ),
             ],

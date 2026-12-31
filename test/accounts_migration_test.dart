@@ -21,6 +21,7 @@ import 'package:paisa/data/price_updates.dart';
 import 'package:paisa/data/providers.dart';
 import 'package:paisa/domain/budget.dart' show sumPaise;
 import 'package:paisa/domain/models.dart';
+import 'package:paisa/features/bills/plan_screen.dart';
 import 'package:paisa/features/ingest/ingest.dart';
 import 'package:paisa/features/settings/data_transfer.dart';
 import 'package:paisa/main.dart';
@@ -48,6 +49,11 @@ final _schema10 = File('test/fixtures/schema_10.sql').readAsStringSync();
 /// After the Phase 19 build, which is on the iPhone. The same data, which that
 /// build showed as Phase 18 did.
 final _schema11 = File('test/fixtures/schema_11.sql').readAsStringSync();
+
+/// After the Phase 25 build, which is on the iPhone. Bills were added, paid,
+/// skipped and archived, and a transfer and a purchase each hold a row that had
+/// paid one.
+final _schema12 = File('test/fixtures/schema_12.sql').readAsStringSync();
 
 /// What that build showed for its savings account. Recorded by running it.
 const _savingsBefore = <String, List<String>>{
@@ -523,6 +529,7 @@ void main() {
     AppDatabase db, {
     bool openSavings = false,
     bool openHoldings = false,
+    DateTime? now,
   }) async {
     Future<void> settle() async {
       await tester.runAsync(
@@ -538,6 +545,7 @@ void main() {
       ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(db),
+          if (now != null) nowProvider.overrideWithValue(now),
           inboxDrainProvider.overrideWithValue(() async {}),
           widgetPublisherProvider.overrideWithValue((_) async {}),
           categoriesPublisherProvider.overrideWithValue((_) async {}),
@@ -590,6 +598,11 @@ void main() {
       await tester.tap(tap);
       await settle();
       seen[name] = shown(tester);
+    }
+    if (now != null) {
+      openPlan(tester.element(find.byType(Scaffold).last), 1);
+      await settle();
+      seen['Plan'] = shown(tester);
     }
     return seen;
   }
@@ -705,6 +718,70 @@ void main() {
       );
     });
   }
+
+  // Recorded in the same way, on 20 November 2026 as Paisa sees it. The phone
+  // has schema 12.
+  final phase25 = jsonDecode(
+    File('test/fixtures/schema_12_shown.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final account in [1, 2]) {
+    testWidgets('from schema 12, account $account shows what it did', (
+      tester,
+    ) async {
+      final old = opened(_schema12);
+      addTearDown(old.close);
+      await old.setCurrentAccount(account);
+      expect(
+        await amountsOf(
+          tester,
+          old,
+          openSavings: true,
+          openHoldings: true,
+          now: DateTime(2026, 11, 20, 9),
+        ),
+        phase25['$account'],
+      );
+    });
+  }
+
+  test('schema 12 to 13 adds an empty table and changes no row', () async {
+    final v12 = opened(_schema12);
+    addTearDown(v12.close);
+    for (final table in v12.allTables) {
+      expect(
+        await v12.select(table).get(),
+        hasLength(
+          'INSERT INTO "${table.actualTableName}" '
+              .allMatches(_schema12)
+              .length,
+        ),
+        reason: table.actualTableName,
+      );
+    }
+    final rows = await v12.select(v12.transactions).get();
+    expect(rows.map((r) => (r.eventId, r.eventAuto)).toSet(), {(null, false)});
+    // Rows held as JSON since before the column still read and come back, with
+    // the bill they paid.
+    expect(await v12.heldRows(), hasLength(4));
+    await v12.unmarkTransfer(
+      (await v12.select(v12.transfers).get()).firstWhere((t) => t.id == 4),
+    );
+    await v12.unmarkTrade(
+      (await v12.select(v12.trades).get()).firstWhere((t) => t.id == 5),
+    );
+    final back = (await v12.select(v12.transactions).get()).skip(rows.length);
+    expect(back.map((r) => (r.amountPaise, r.note, r.eventId)), [
+      (99900, 'SAMPLE GYM', null),
+      (100000, 'SAMPLE FUND HOUSE', null),
+    ]);
+    expect(
+      (await v12.select(v12.billPayments).get())
+          .skip(3)
+          .map((p) => (p.billId, p.dueMonth)),
+      [(4, '2026-12'), (6, '2026-11')],
+    );
+    expect(await v12.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+  });
 
   test('schema 11 to 12 adds empty tables and changes no row', () async {
     final v11 = opened(_schema11);
@@ -974,6 +1051,7 @@ void main() {
     (9, _schema9),
     (10, _schema10),
     (11, _schema11),
+    (12, _schema12),
   ]) {
     test(
       'a schema $version backup restores over accounts made since',
@@ -1001,6 +1079,26 @@ void main() {
         await live.setDefaultAccount(savings);
         await live.setCurrentAccount(savings);
         await live.setBudget(savings, 1, null, 5);
+        final trip = await live.saveEvent(
+          EventsCompanion.insert(
+            accountId: savings,
+            name: 'Goa trip',
+            emoji: '🏖️',
+            color: 1,
+            budgetPaise: 100,
+            startsOn: DateTime(2026),
+            endsOn: DateTime(2026),
+          ),
+        );
+        await live.addTransaction(
+          TransactionsCompanion.insert(
+            type: TransactionType.debit,
+            amountPaise: 1,
+            occurredAt: DateTime(2026),
+            source: TransactionSource.manual,
+            eventId: Value(trip),
+          ),
+        );
         await live.setBalance(savings, 100, DateTime(2026));
         await live.addTransfer(
           TransfersCompanion.insert(
@@ -1049,7 +1147,9 @@ void main() {
         expect(
           await live.select(live.transfers).get(),
           hasLength(
-            version >= 10
+            version >= 12
+                ? 4
+                : version >= 10
                 ? 3
                 : version >= 8
                 ? 2
@@ -1061,6 +1161,11 @@ void main() {
           hasLength(version >= 8 ? 1 : 0),
         );
         expect(await live.holdingFigures(), hasLength(version >= 9 ? 2 : 0));
+        expect(
+          await live.select(live.billPayments).get(),
+          hasLength(version >= 12 ? 3 : 0),
+        );
+        expect(await live.select(live.events).get(), isEmpty);
         expect(
           await live.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,

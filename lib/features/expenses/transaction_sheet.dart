@@ -16,6 +16,7 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import 'entries.dart';
 import '../budgets/category_picker.dart';
+import '../events/event_sheet.dart';
 import '../investments/holding_entry_sheet.dart';
 import '../settings/account_picker.dart';
 import '../transfers/transfer_sheet.dart';
@@ -151,6 +152,8 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   late int? _categoryId;
   // Null until one is picked, which means the current one for a new row.
   late int? _accountId;
+  // Null until the user picks one, or none.
+  EventChoice? _pickedEvent;
   // Shown first in the strip. Not moved by a tap on the strip, so rows don't jump.
   late int? _stripFirst;
   // Holds the time of day too: kept on edit, and "now" for a new row.
@@ -183,6 +186,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     _categoryId = _stripFirst =
         existing?.categoryId ?? widget.startCategory ?? bill?.categoryId;
     _accountId = existing?.accountId ?? widget.startAccount ?? bill?.accountId;
+    _pickedEvent = null;
     _date = existing?.occurredAt ?? DateTime.now();
     _error = null;
   }
@@ -302,6 +306,31 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     if (picked != null && mounted) setState(() => _accountId = picked);
   }
 
+  /// The trip this is saved in. A new expense joins the one on its day by
+  /// itself, unless it pays a bill; income is only ever put in one by hand.
+  ({int? id, bool auto}) _event(List<Event> events) {
+    if (_pickedEvent case final picked?) return (id: picked.id, auto: false);
+    final debit = _type == TransactionType.debit;
+    if (widget.existing case final existing?) {
+      return existing.eventAuto && !debit
+          ? (id: null, auto: false)
+          : (id: existing.eventId, auto: existing.eventAuto);
+    }
+    final id = debit && widget.pays == null
+        ? autoEventIn(events, _date, _date)?.id
+        : null;
+    return (id: id, auto: id != null);
+  }
+
+  Future<void> _pickEvent(List<Event> events, int? selected) async {
+    final picked = await showEventPicker(
+      context,
+      events: events,
+      selected: selected,
+    );
+    if (picked != null && mounted) setState(() => _pickedEvent = picked);
+  }
+
   void _delete() {
     Navigator.of(context).pop();
     widget.onDelete!();
@@ -366,6 +395,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     }
     final db = ref.read(databaseProvider);
     final accountId = _accountId ?? ref.read(currentAccountProvider)?.id;
+    final event = _event(ref.read(eventListProvider).value ?? const []);
     final row = TransactionsCompanion(
       type: Value(_type),
       amountPaise: Value(paise),
@@ -376,6 +406,8 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       categoryId: Value(_categoryId),
       note: Value(_note.text.trim().isEmpty ? null : _note.text.trim()),
       accountId: Value.absentIfNull(accountId),
+      eventId: Value(event.id),
+      eventAuto: Value(event.auto),
     );
     final existing = widget.existing;
     if (existing == null) {
@@ -418,6 +450,12 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         canMark &&
         accounts.any((a) => a.id != existing!.accountId && !a.isArchived);
     final date = Period.shortDate(_date);
+    final events = ref.watch(eventListProvider).value ?? const <Event>[];
+    final eventId = _event(events).id;
+    final event = events.where((e) => e.id == eventId).firstOrNull;
+    final today = ref.watch(nowProvider);
+    final showEvent =
+        event != null || events.any((e) => e.runsOn(_date) || e.runsOn(today));
     final hero = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -467,6 +505,21 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
                   avatar: const Icon(Icons.sms_outlined, size: 18),
                   label: Text(existing!.messageLabel),
                   onPressed: () => setState(() => _showRawText = !_showRawText),
+                ),
+              if (showEvent)
+                ActionChip(
+                  avatar: event == null
+                      ? const Icon(Icons.luggage_outlined, size: 18)
+                      : Text(event.emoji, semanticsLabel: ''),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: Text(
+                      event?.name ?? 'No trip',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  onPressed: () => _pickEvent(events, eventId),
                 ),
             ]),
             _withRecents(_Field.note, t(_Field.note), [

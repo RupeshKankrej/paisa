@@ -120,7 +120,10 @@ extension FetchedPrice on HoldingPrice {
 
 TransactionRow? _heldRow(String? json) => json == null
     ? null
-    : TransactionRow.fromJson(jsonDecode(json) as Map<String, dynamic>);
+    : TransactionRow.fromJson({
+        'eventAuto': false, // not in one held since before schema 13
+        ...jsonDecode(json) as Map<String, dynamic>,
+      });
 
 const _heldPaymentKey = 'billPayment';
 
@@ -136,6 +139,33 @@ BillPayment? _heldPayment(String? json) =>
       final Map<String, dynamic> payment => BillPayment.fromJson(payment),
       _ => null,
     };
+
+const _noEvent = TransactionsCompanion(
+  eventId: Value(null),
+  eventAuto: Value(false),
+);
+
+/// The one of [events] that adds expenses by itself on any day from [start] to
+/// [end]. No two such overlap.
+Event? autoEventIn(
+  Iterable<Event> events,
+  DateTime start,
+  DateTime end, {
+  int? except,
+}) => events
+    .where(
+      (e) =>
+          e.autoAdd &&
+          e.id != except &&
+          !dayOnly(e.startsOn).isAfter(dayOnly(end)) &&
+          !dayOnly(e.endsOn).isBefore(dayOnly(start)),
+    )
+    .firstOrNull;
+
+extension EventDays on Event {
+  bool runsOn(DateTime at) =>
+      !dayOnly(startsOn).isAfter(at) && !dayOnly(at).isAfter(dayOnly(endsOn));
+}
 
 extension TradeRow on Trade {
   TransactionRow? get row => _heldRow(message);
@@ -233,6 +263,22 @@ class Salary extends Table {
   IntColumn get amountPaise => integer()();
 }
 
+/// A trip or anything else with dates and a budget (SPEC 5.30). What it spent
+/// is worked out from its transactions and never stored.
+class Events extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().references(Accounts, #id)();
+  TextColumn get name => text()();
+  TextColumn get emoji => text()();
+  IntColumn get color => integer()(); // ARGB
+  IntColumn get budgetPaise => integer()();
+  // Its first and last day, both at midday: abroad that is still the same day.
+  DateTimeColumn get startsOn => dateTime()();
+  DateTimeColumn get endsOn => dateTime()();
+  BoolColumn get autoAdd => boolean().withDefault(const Constant(true))();
+  BoolColumn get outsideLimits => boolean().withDefault(const Constant(true))();
+}
+
 @DataClassName('TransactionRow')
 class Transactions extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -249,6 +295,9 @@ class Transactions extends Table {
   TextColumn get note => text().nullable()();
   TextColumn get rawText => text().nullable()();
   IntColumn get accountId => integer().nullable().references(Accounts, #id)();
+  IntColumn get eventId => integer().nullable().references(Events, #id)();
+  // Whether it joined the event by itself, not by the user's hand.
+  BoolColumn get eventAuto => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
@@ -322,6 +371,7 @@ class IngestLog extends Table {
     Accounts,
     Budgets,
     Salary,
+    Events,
     Transactions,
     BalancePoints,
     Transfers,
@@ -339,7 +389,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -359,6 +409,11 @@ class AppDatabase extends _$AppDatabase {
         // First, as later steps read transactions with every current column.
         await m.createTable(accounts);
         await m.addColumn(transactions, transactions.accountId);
+      }
+      if (from < 13) {
+        await m.createTable(events);
+        await m.addColumn(transactions, transactions.eventId);
+        await m.addColumn(transactions, transactions.eventAuto);
       }
       if (from < 2) {
         await m.createTable(settings);
@@ -635,7 +690,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> restoreTransaction(TransactionRow row, [BillPayment? payment]) =>
       transaction(() async {
-        await into(transactions).insert(row);
+        await into(transactions).insert(await _inKnownEvent(row));
         if (payment != null) await relinkPayment(payment, row.id);
       });
 
@@ -681,6 +736,13 @@ class AppDatabase extends _$AppDatabase {
       ),
       mode: InsertMode.insertOrIgnore,
     );
+    if (await paymentBy(transactionId) != null) {
+      // Set aside as a bill already, so no trip's budget pays for it too.
+      await (update(transactions)..where(
+            (t) => t.id.equals(transactionId) & t.eventAuto.equals(true),
+          ))
+          .write(_noEvent);
+    }
     if (byUser) await _learnPayee(transactionId);
   });
 
@@ -763,6 +825,110 @@ class AppDatabase extends _$AppDatabase {
         );
         await _learnPayee(typed.id);
       });
+
+  /// By their first day.
+  Stream<List<Event>> watchEvents() =>
+      (select(events)..orderBy([
+            (e) => OrderingTerm(expression: e.startsOn),
+            (e) => OrderingTerm(expression: e.id),
+          ]))
+          .watch();
+
+  /// Adds an event, or changes [existing], and returns its id. It is saved
+  /// without adding by itself where another one already does (SPEC 5.30).
+  Future<int> saveEvent(EventsCompanion row, {Event? existing}) =>
+      transaction(() async {
+        final (start, end) = (_midday(row.startsOn), _midday(row.endsOn));
+        final taken =
+            autoEventIn(
+              await select(events).get(),
+              start.value,
+              end.value,
+              except: existing?.id,
+            ) !=
+            null;
+        final saved = row.copyWith(
+          startsOn: start,
+          endsOn: end,
+          autoAdd: taken ? const Value(false) : row.autoAdd,
+        );
+        if (existing == null) return into(events).insert(saved);
+        await (update(
+          events,
+        )..where((e) => e.id.equals(existing.id))).write(saved);
+        return existing.id;
+      });
+
+  static Value<DateTime> _midday(Value<DateTime> day) =>
+      Value(DateTime(day.value.year, day.value.month, day.value.day, 12));
+
+  /// Keeps its expenses, unmarked. Returns them for [restoreEvent].
+  Future<List<TransactionRow>> deleteEvent(int id) => transaction(() async {
+    final rows = await (select(
+      transactions,
+    )..where((t) => t.eventId.equals(id))).get();
+    await (update(
+      transactions,
+    )..where((t) => t.eventId.equals(id))).write(_noEvent);
+    await (delete(events)..where((e) => e.id.equals(id))).go();
+    return rows;
+  });
+
+  /// Its [rows] join it again, unless they are gone or in another one since.
+  Future<void> restoreEvent(Event event, List<TransactionRow> rows) =>
+      transaction(() async {
+        final id = await saveEvent(event.toCompanion(false));
+        for (final row in rows) {
+          await _setEvent([row.id], id, auto: row.eventAuto);
+        }
+      });
+
+  /// Marks transactions that are in no event as [event]'s, by the user's hand.
+  Future<void> addToEvent(Iterable<int> ids, int event) =>
+      _setEvent(ids, event, auto: false);
+
+  Future<void> _setEvent(Iterable<int> ids, int event, {required bool auto}) =>
+      (update(
+        transactions,
+      )..where((t) => t.id.isIn(ids) & t.eventId.isNull())).write(
+        TransactionsCompanion(eventId: Value(event), eventAuto: Value(auto)),
+      );
+
+  Future<void> takeOutOfEvent(int id) =>
+      (update(transactions)..where((t) => t.id.equals(id))).write(_noEvent);
+
+  /// Puts back a row that was just taken out, as it was.
+  Future<void> putBackInEvent(TransactionRow row) =>
+      _setEvent([row.id], row.eventId!, auto: row.eventAuto);
+
+  /// Once, for a transaction just made: an expense joins the event that adds by
+  /// itself on its day, unless it pays a bill (SPEC 5.30). [id] may be held by
+  /// a transfer by now, and then nothing happens.
+  Future<void> joinEvent(int id) async {
+    final row = await (select(
+      transactions,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null ||
+        row.type != TransactionType.debit ||
+        await paymentBy(id) != null) {
+      return;
+    }
+    final at = row.occurredAt;
+    final event = autoEventIn(await select(events).get(), at, at);
+    if (event != null) await _setEvent([id], event.id, auto: true);
+  }
+
+  /// [row] without its event if that was deleted meanwhile.
+  Future<TransactionRow> _inKnownEvent(TransactionRow row) async {
+    final id = row.eventId;
+    if (id == null) return row;
+    final known = await (select(
+      events,
+    )..where((e) => e.id.equals(id))).getSingleOrNull();
+    return known != null
+        ? row
+        : row.copyWith(eventId: const Value(null), eventAuto: false);
+  }
 
   Stream<List<Transfer>> watchTransfers() => select(transfers).watch();
 
@@ -933,8 +1099,9 @@ class AppDatabase extends _$AppDatabase {
   });
 
   Future<void> _putBack(String? json, int account) async {
-    final row = _heldRow(json);
-    if (row == null) return;
+    final held = _heldRow(json);
+    if (held == null) return;
+    final row = await _inKnownEvent(held);
     final known = {for (final c in await select(categories).get()) c.id};
     final id = await into(transactions).insert(
       row
@@ -1521,7 +1688,8 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setDefaultAccount(int id) =>
       setSetting(_defaultAccountKey, '$id');
 
-  /// Transactions, transfers, purchases and sales of investments, and bills.
+  /// Transactions, transfers, purchases and sales of investments, bills and
+  /// events.
   Future<int> countAccountEntries(int id) async =>
       await transactions
           .count(where: (t) => t.accountId.equals(id))
@@ -1532,7 +1700,8 @@ class AppDatabase extends _$AppDatabase {
           )
           .getSingle() +
       await trades.count(where: (t) => t.accountId.equals(id)).getSingle() +
-      await bills.count(where: (b) => b.accountId.equals(id)).getSingle();
+      await bills.count(where: (b) => b.accountId.equals(id)).getSingle() +
+      await events.count(where: (e) => e.accountId.equals(id)).getSingle();
 
   /// The default account cannot be archived or deleted (SPEC 5.20).
   Future<void> setAccountArchived(int id, bool archived) =>
@@ -1543,8 +1712,9 @@ class AppDatabase extends _$AppDatabase {
         );
       });
 
-  /// Only for an account with no transactions, transfers, trades or bills; the
-  /// foreign keys refuse others. Its salary, limits and balance points go with it.
+  /// Only for an account with no transactions, transfers, trades, bills or
+  /// events; the foreign keys refuse others. Its salary, limits and balance
+  /// points go with it.
   Future<void> deleteAccount(int id) => transaction(() async {
     await _putAway(id);
     await (delete(salary)..where((s) => s.accountId.equals(id))).go();

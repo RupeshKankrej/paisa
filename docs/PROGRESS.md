@@ -1,5 +1,47 @@
 # Progress
 
+## Phase 26: Trips and events (2026-12-31)
+
+Status: built on branch `phase-26-trips` (from `phase-25-bills`), not merged or pushed. SPEC 5.30. **Not on the iPhone, which has Phase 25 (schema 12).**
+
+### What was built
+- **Trips and events** on the Plan page: + → Trip or event, with name, emoji, colour, budget, dates, who pays, and the two switches. A new one offers the expenses already dated on its days.
+- **Joining:** a new expense on its days joins by itself from a bank message, quick add or the add sheet, from any account. The add/edit sheet has a trip chip, and Activity shows the emoji.
+- **Its own page:** left and a day, money left against an even pace, each day, where it went, entries by day with a one-tap Take out, and a summary once it has ended. Deleting keeps its expenses. Both have Undo.
+- **Set aside and safe to spend** include it, shared out over a salary day. **Limits** leave it out, with "₹X on trips" on Budget, Summary and the Analytics pie.
+- **Exports:** JSON, a Trip column in Excel, and the AI report. CSV is unchanged.
+- **Data:** schema 13 adds `events`, and `event_id` and `event_auto` to `transactions`. The sums are in `lib/domain/events.dart`.
+
+### Decisions
+- `event_auto` was not in the spec's table. The page has to say how many expenses joined by themselves, and nothing else records it.
+- Settings → Bills and loans is now "Bills, loans and trips", as it is the only way to add the first one.
+- "By itself" goes by the expense's own date, so a message that arrives after the trip still joins. An imported CSV does not join.
+- An expense that joined by itself leaves the trip if it is linked to a bill later, or that money would leave set aside twice. One put there by hand stays.
+- A trip that a savings account pays for is listed on every salary account's Plan page, with the account's name.
+- Safe to spend also shows while a trip is planned without any bill, and goes again once it has ended.
+- Excel's Summary has an extra "On trips" column in months with such spending, or Remaining would not add up.
+- Bars show payments only. Refunds have their own line and count in what was spent and left.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 601 passed, 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_12.sql` and what the Phase 25 build showed for it were recorded before any change, with bills paid, skipped and archived, and a transfer and a purchase that each hold a bill's payment. After the upgrade every amount is the same, for both accounts. Backups from schema 5 to 12 restore.
+- Worked by hand: ₹40,000 for 25 January to 3 February with a salary day of 28. In January 3 of 10 days, ₹12,000, less ₹6,000 of tickets: ₹6,000 set aside. From 28 January, ₹26,500 less ₹2,000: ₹24,500.
+- Spending ₹6,000 and then ₹4,000 of a ₹10,000 trip leaves safe to spend at ₹35,000; ₹250 more takes ₹250 off it.
+- Rendered with invented data: Activity, Budget, Summary, Analytics, Plan, the trip page, its sheets and the edit sheet, in light and dark, iPhone 15 and SE, and at 1.35x text on the SE. No overflow. Emoji are drawn as boxes in these renders. Not run on a simulator or phone.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure and tab is as before; Settings has "Bills, loans and trips".
+2. Add a short trip that includes today. Safe to spend drops by its budget, less what was already spent on it.
+3. When the next bank SMS arrives, the expense has the trip's emoji on Activity, and safe to spend has not moved.
+4. Take it out on the trip's page, then Undo. Then clear and set the trip chip in its edit sheet.
+5. Give a category a limit and spend on the trip in it: Budget says "₹X on trips" and what is left of the limit stays.
+6. Delete the trip: its expenses are still on Activity. Undo brings it back.
+7. Look at both charts and the emoji on the phone.
+
+### Open issues
+- With no salary account at all, there is no Plan page and so no way to add a trip (backlog).
+- Phase 25's bank message paying a bill, and Phase 19's own checks, are still open (below).
+
 ## Phase 25: Bills and safe to spend (2026-12-31)
 
 Status: built on branch `phase-25-bills` (from `phase-25-31-spec`), not merged or pushed. SPEC 5.29. On the iPhone since 2026-12-31.

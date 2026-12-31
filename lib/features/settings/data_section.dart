@@ -84,6 +84,7 @@ class DataActions {
     transfers: await _db.select(_db.transfers).get(),
     holdings: await _db.holdingFigures(),
     bills: await _db.billFigures(),
+    events: await _db.eventFigures(),
     categories: await _db.watchCategories().first,
     accounts: await _db.watchAccounts().first,
     budgets: await _db.watchBudgetAmounts().first,

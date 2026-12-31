@@ -138,7 +138,17 @@ List<Widget> dayCards<T>(
           spacing: 8,
           children: [
             Expanded(child: Text(dayLabel(at(day.first)), style: caption)),
-            if (total != null) Text(total(day), style: caption),
+            if (total != null)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.6,
+                ),
+                child: Text(
+                  total(day),
+                  textAlign: TextAlign.end,
+                  style: caption,
+                ),
+              ),
           ],
         ),
       ),

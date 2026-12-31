@@ -257,6 +257,10 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
       mergeSort(visible, compare: (a, b) => at(b).compareTo(at(a)));
     }
     final account = ref.watch(currentAccountProvider)?.id;
+    final events = {
+      for (final e in ref.watch(eventListProvider).value ?? const <Event>[])
+        e.id: e,
+    };
     return dayCards(
       context,
       visible,
@@ -287,6 +291,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
             final TransactionRow r => TransactionTile(
               row: r,
               category: categories[r.categoryId],
+              event: events[r.eventId],
               onTap: open,
               onLongPress: open,
             ),
@@ -407,10 +412,14 @@ class TransactionTile extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     this.under,
+    this.event,
   });
 
   /// A small line below the amount.
   final String? under;
+
+  /// The trip it is part of, shown by its emoji.
+  final Event? event;
   final TransactionRow row;
   final Category? category;
   final VoidCallback onTap;
@@ -439,16 +448,29 @@ class TransactionTile extends StatelessWidget {
         name: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              rowTitle(
-                name: row.counterparty,
-                note: row.note,
-                categoryName: category?.name,
-                type: row.type,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text,
+            Row(
+              spacing: 6,
+              children: [
+                Flexible(
+                  child: Text(
+                    rowTitle(
+                      name: row.counterparty,
+                      note: row.note,
+                      categoryName: category?.name,
+                      type: row.type,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text,
+                  ),
+                ),
+                if (event case final event?)
+                  Text(
+                    event.emoji,
+                    semanticsLabel: event.name,
+                    style: const TextStyle(fontSize: 15),
+                  ),
+              ],
             ),
             if (uncategorised)
               Text(

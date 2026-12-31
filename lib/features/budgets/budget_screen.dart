@@ -85,6 +85,10 @@ class BudgetScreen extends ConsumerWidget {
     final budgets = ref.watch(budgetAmountsProvider).value ?? const {};
     final limits = expenseLimits(categories, budgets, month);
     final spend = spendOf(rows);
+    final outside = outsideLimits(
+      rows,
+      ref.watch(eventListProvider).value ?? const [],
+    );
     final uncategorised = rows.where((r) => r.categoryId == null).length;
     final byId = {for (final c in categories) c.id: c};
     final safe = ref.watch(safeToSpendProvider(month));
@@ -134,7 +138,8 @@ class BudgetScreen extends ConsumerWidget {
                   child: _LimitTile(
                     category: byId[id]!,
                     limit: limit,
-                    spent: spend[id] ?? 0,
+                    spent: (spend[id] ?? 0) - (outside[id] ?? 0),
+                    outside: outside[id] ?? 0,
                   ),
                 ),
               AddRow('Add category', onTap: () => _openAllocate(context)),
@@ -438,13 +443,19 @@ class _SetAsideCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(currentAccountProvider)!.id;
-    final end = Period.forMonthKey(
+    final period = Period.forMonthKey(
       month,
       ref.watch(salaryDayProvider).value,
-    ).end;
+    );
     final due = [
       for (final b in ref.watch(billsProvider) ?? const <BillFigures>[])
-        if (b.bill.accountId == account) ...b.schedule.unpaidBefore(end),
+        if (b.bill.accountId == account) ...b.schedule.unpaidBefore(period.end),
+    ].length;
+    final trips = [
+      for (final e in ref.watch(eventsProvider) ?? const <EventFigures>[])
+        if (e.event.accountId == account &&
+            e.plan.setAside(period, ref.watch(nowProvider)) > 0)
+          e,
     ].length;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -457,11 +468,16 @@ class _SetAsideCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('Set aside'),
-                  Text(switch (due) {
-                    0 => 'No bills left to pay',
-                    1 => '1 bill to pay',
-                    _ => '$due bills to pay',
-                  }, style: Theme.of(context).textTheme.bodySmall),
+                  Text(
+                    [
+                      if (due > 0)
+                        due == 1 ? '1 bill to pay' : '$due bills to pay'
+                      else if (trips == 0)
+                        'No bills left to pay',
+                      if (trips > 0) trips == 1 ? '1 trip' : '$trips trips',
+                    ].join(' · '),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
               ),
               amounts: Text(Money.format(paise)),
@@ -480,11 +496,15 @@ class _LimitTile extends ConsumerWidget {
     required this.category,
     required this.limit,
     required this.spent,
+    required this.outside,
   });
 
   final Category category;
   final int limit;
   final int spent;
+
+  /// Spent on trips, which the limit does not count and [spent] leaves out.
+  final int outside;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -513,7 +533,17 @@ class _LimitTile extends ConsumerWidget {
         ),
       ),
       title: NameAndAmounts(
-        name: Text(category.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        name: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(category.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            if (outside > 0)
+              Text(
+                '${Money.format(outside)} on trips',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+          ],
+        ),
         amounts: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,

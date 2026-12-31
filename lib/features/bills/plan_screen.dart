@@ -10,9 +10,11 @@ import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/ledger.dart';
 import '../../data/providers.dart';
+import '../../domain/events.dart';
 import '../../domain/models.dart';
 import '../../domain/row_title.dart';
 import '../budgets/category_picker.dart';
+import '../events/event_screen.dart';
 import '../expenses/transaction_sheet.dart';
 import 'bill_sheet.dart';
 
@@ -21,7 +23,9 @@ Future<void> openPlan(BuildContext context, int account) => Navigator.of(
   rootNavigator: true,
 ).push(MaterialPageRoute<void>(builder: (_) => PlanScreen(account)));
 
-/// One account's bills: those before the salary day, then the rest (SPEC 5.29).
+/// One account's bills: those before the salary day, then the rest (SPEC 5.29),
+/// then its trips and events (5.30). Those a savings account pays for are here
+/// too, as that has no Plan page.
 class PlanScreen extends ConsumerWidget {
   const PlanScreen(this.accountId, {super.key});
 
@@ -30,6 +34,7 @@ class PlanScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bills = ref.watch(billsProvider);
+    final events = ref.watch(eventsProvider);
     final rows = ref.watch(everyAccountProvider).value;
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     final account = accounts.where((a) => a.id == accountId).firstOrNull;
@@ -42,28 +47,77 @@ class PlanScreen extends ConsumerWidget {
         ),
         actions: [
           IconButton(
-            tooltip: 'Add bill',
+            tooltip: 'Add to plan',
             icon: const Icon(Icons.add),
-            onPressed: () => showBillSheet(context, account: accountId),
+            onPressed: () => _add(context, ref),
           ),
         ],
       ),
-      body: bills == null || rows == null
+      body: bills == null || events == null || rows == null
           ? const Center(child: CircularProgressIndicator())
-          : _list(context, ref, [
-              for (final b in bills)
-                if (b.bill.accountId == accountId) b,
-            ], rows),
+          : _list(
+              context,
+              ref,
+              [
+                for (final b in bills)
+                  if (b.bill.accountId == accountId) b,
+              ],
+              [
+                for (final e in events)
+                  if (e.event.accountId == accountId ||
+                      accounts.any(
+                        (a) =>
+                            a.id == e.event.accountId &&
+                            a.kind == AccountKind.savings,
+                      ))
+                    e,
+              ],
+              rows,
+            ),
     );
+  }
+
+  Future<void> _add(BuildContext context, WidgetRef ref) async {
+    final trip = await showAppSheet<bool>(
+      context,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            children: [
+              for (final (emoji, label, detail, trip) in const [
+                ('🧾', 'Bill or loan', 'Due every month', false),
+                ('🧳', 'Trip or event', 'A budget with dates', true),
+              ])
+                ListTile(
+                  leading: RingAvatar(emoji, null),
+                  title: Text(label),
+                  subtitle: Text(
+                    detail,
+                    style: Theme.of(sheet).textTheme.bodySmall,
+                  ),
+                  onTap: () => Navigator.of(sheet).pop(trip),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (trip == null || !context.mounted) return;
+    await (trip
+        ? addEvent(context, ref, accountId)
+        : showBillSheet(context, account: accountId));
   }
 
   Widget _list(
     BuildContext context,
     WidgetRef ref,
     List<BillFigures> bills,
+    List<EventFigures> events,
     List<TransactionRow> rows,
   ) {
-    if (bills.isEmpty) {
+    if (bills.isEmpty && events.isEmpty) {
       return Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
@@ -71,15 +125,19 @@ class PlanScreen extends ConsumerWidget {
             spacing: 24,
             children: [
               const Text(
-                'Add rent, electricity or a loan, and Paisa sets the money '
-                'aside until it is paid. Budget then shows what is safe to '
-                'spend.',
+                'Add rent, electricity, a loan or a trip, and Paisa sets the '
+                'money aside until it is paid. Budget then shows what is safe '
+                'to spend.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15),
               ),
               FilledButton(
                 onPressed: () => showBillSheet(context, account: accountId),
                 child: const Text('Add bill'),
+              ),
+              OutlinedButton(
+                onPressed: () => addEvent(context, ref, accountId),
+                child: const Text('Add trip or event'),
               ),
             ],
           ),
@@ -97,6 +155,9 @@ class PlanScreen extends ConsumerWidget {
     final later = rest.where((b) => !b.bill.isArchived).toList();
     final archived = rest.where((b) => b.bill.isArchived).toList();
     final next = Period.shortDate(period.end);
+    bool ended(EventFigures e) => e.plan.phase(today) == EventPhase.ended;
+    final past = events.where(ended).toList().reversed;
+    final trips = events.where((e) => !ended(e));
     final caption = Theme.of(context).textTheme.bodySmall;
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(32, 24, 32, 8),
@@ -117,7 +178,11 @@ class PlanScreen extends ConsumerWidget {
       children: [
         const SizedBox(height: 8),
         Text('Set aside', textAlign: TextAlign.center, style: caption),
-        Center(child: HeroAmount(setAsideFor(bills, accountId, period) ?? 0)),
+        Center(
+          child: HeroAmount(
+            setAsideFor(bills, events, accountId, period, today) ?? 0,
+          ),
+        ),
         heading('Before $next'),
         if (before.isEmpty)
           const Padding(
@@ -158,6 +223,18 @@ class PlanScreen extends ConsumerWidget {
           heading('Archived'),
           GroupedCard(children: [for (final b in archived) bill(b)]),
         ],
+        for (final (title, list) in [
+          ('Trips and events', trips),
+          ('Past trips and events', past),
+        ])
+          if (list.isNotEmpty) ...[
+            heading(title),
+            GroupedCard(
+              children: [
+                for (final e in list) _EventTile(e, today, page: accountId),
+              ],
+            ),
+          ],
       ],
     );
   }
@@ -200,6 +277,47 @@ class _Name extends StatelessWidget {
       ),
     ],
   );
+}
+
+class _EventTile extends ConsumerWidget {
+  const _EventTile(this.figures, this.today, {required this.page});
+
+  final EventFigures figures;
+  final DateTime today;
+
+  /// The account whose Plan page this is on.
+  final int page;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (event, plan) = (figures.event, figures.plan);
+    final payer = event.accountId == page
+        ? null
+        : (ref.watch(accountsProvider).value ?? const <Account>[])
+              .where((a) => a.id == event.accountId)
+              .firstOrNull
+              ?.name;
+    final left = plan.left;
+    return ListTile(
+      leading: RingAvatar(event.emoji, event.color),
+      title: NameAndAmounts(
+        name: _Name(
+          event.name,
+          [
+            eventDates(event),
+            if (plan.phase(today) == EventPhase.running)
+              'day ${plan.dayNumber(today)} of ${plan.length}',
+            ?payer,
+          ].join(' · '),
+        ),
+        amounts: Text(
+          left < 0 ? '${Money.short(-left)} over' : '${Money.short(left)} left',
+          style: left < 0 ? TextStyle(color: context.palette.debit) : null,
+        ),
+      ),
+      onTap: () => openEvent(context, event.id),
+    );
+  }
 }
 
 /// One month of a bill. Its circle settles it; the rest of the row edits it.

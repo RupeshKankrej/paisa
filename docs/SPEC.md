@@ -103,7 +103,7 @@ paisa/
 | `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed), ref\_no, raw\_text, received\_at, source, type, amount\_paise, paid\_on, account\_last4, bank, same\_as, ask\_about | Dedup store: fingerprint = SHA-256 of normalised raw text. Since schema 11 (5.24) it also keeps what each message said, so an entry that was edited or deleted is still known when its payment arrives again. `raw_text` is kept while a message is unread. `same_as` and `ask_about` point to another line of the log |
 | `bills` | id, account\_id, name, emoji, category\_id (nullable), amount\_paise, amount\_varies, due\_day (1–31), starts\_on, instalments (nullable), payee (nullable), is\_archived | Phase 25 (5.29). A loan is a bill with `instalments`, the number still to pay when it was added |
 | `bill_payments` | id, bill\_id, due\_month (`YYYY-MM`, the calendar month it was due in), transaction\_id (nullable) | Phase 25 (5.29). Unique per bill and month. No transaction means it was skipped |
-| `events` | id, account\_id, name, emoji, color, budget\_paise, starts\_on, ends\_on, auto\_add, outside\_limits | Phase 26 (5.30). A trip or event. `transactions` gains `event_id` (nullable) |
+| `events` | id, account\_id, name, emoji, color, budget\_paise, starts\_on, ends\_on, auto\_add, outside\_limits | Phase 26 (5.30). A trip or event. `transactions` gains `event_id` (nullable) and `event_auto`, whether it joined by itself. The two dates are kept at midday, so that they are the same day in another time zone |
 | `wishes` | id, account\_id, name, emoji, price\_paise, category\_id (nullable), is\_need, state (waiting/bought/skipped), ask\_on (nullable), created\_at, decided\_at (nullable) | Phase 27 (5.31). In no total anywhere |
 | `goals` | id, account\_id (a savings one), from\_account\_id (a salary one), name, emoji, color, target\_paise, start\_paise, planned\_paise, is\_archived | Phase 29 (5.33). `transfers` gains `goal_id` (nullable). What is saved is computed, never stored |
 
@@ -601,7 +601,7 @@ Salary accounts with a salary only, and only the current period. Other periods, 
 - **Skip this month.** Nothing is due and no expense is made.
 - **Not this bill** unlinks a payment and keeps the expense. Deleting the expense, or marking it as a transfer or an investment, makes the bill unpaid again; Undo links it back.
 
-**Plan page.** Opened from Budget's Set aside card, not a sixth tab, and from Settings → Bills and loans, which is the way to add the first bill. "Before <salary day>" lists the bills by due day with a circle, the due date, "Paid" or "Overdue", and instalments left; then the salary day; then trips and goals once their phases are built. + adds one.
+**Plan page.** Opened from Budget's Set aside card, not a sixth tab, and from Settings → Bills, loans and trips, which is the way to add the first one. "Before <salary day>" lists the bills by due day with a circle, the due date, "Paid" or "Overdue", and instalments left; then the salary day; then trips and goals once their phases are built. + adds one.
 
 **Budget.** The ring has three arcs of the salary: safe (`income`), set aside (amber `#F0C36A`; a darker amber in light, at least 3:1 on `bg`) and the rest, with a legend, as colour alone must not tell them apart. The centre reads "Safe to spend", the amount and "₹X a day, N days". The line under it keeps "₹X left of ₹Y" and the way to edit the salary. Then the Set aside card, then the category limits as they are. When safe to spend is negative the centre says "Short by ₹X" in `debit` and there is no daily amount.
 
@@ -622,6 +622,7 @@ A budget for something with dates: a trip, a wedding, a festival, a house move. 
 - Two events that add by themselves cannot overlap; the second is saved with that switch off, and says so.
 - The add/edit sheet has an event chip, shown when an event is running or chosen. Activity shows the event's emoji on its rows.
 - Each day with rows that joined by themselves shows how many on the dashboard, and each comes out with one tap.
+- One that joined by itself leaves when it is linked to a bill later, as the bill already set that money aside. One put there by hand stays.
 - A credit joins only by hand. A refund then lowers what the event has spent, and stays income in the month as today.
 
 This is the one place that shows rows of several accounts together, an exception to 5.20; a row from another account names it.
@@ -643,6 +644,8 @@ This is the one place that shows rows of several accounts together, an exception
 - **Each day:** one bar per day, and "₹X before the trip" when there was any.
 - **Where it went:** categories with amount and share, then the entries by day.
 - Before it starts: days to go and what is spent so far. After it ends: total, under or over budget, average day (without what came before), biggest day and top category. Expenses can still be added and taken out.
+
+**Plan page.** It lists the account's trips and events with what is left of each, those that have ended last, and those a savings account pays for, as that has no Plan page.
 
 **Deleting** one keeps its expenses, unmarked, and has Undo.
 

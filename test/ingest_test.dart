@@ -16,6 +16,9 @@ String line(String text, {String at = '2026-10-30T10:15:30Z'}) =>
 /// Salary and limits as they were before each had an account (schema 6).
 Future<void> rewindBudgets(AppDatabase db) async {
   for (final sql in [
+    'ALTER TABLE transactions DROP COLUMN event_id',
+    'ALTER TABLE transactions DROP COLUMN event_auto',
+    'DROP TABLE events',
     'DROP TABLE budgets',
     'DROP TABLE salary',
     'CREATE TABLE budgets (id INTEGER PRIMARY KEY AUTOINCREMENT, category_id '

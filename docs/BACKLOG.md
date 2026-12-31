@@ -68,3 +68,6 @@
 - The price read from a shared product, where the text has one (SPEC 5.31).
 - A goal without a savings account (SPEC 5.33).
 - Ending the month review with a figure over the whole year (SPEC 5.35).
+- Trips and events when there is no salary account at all: Settings then has no Plan page to open (Phase 26).
+- A search in "Add earlier expenses", which lists every transaction that is in no trip, newest first.
+- Tap a day on a trip's charts to see its exact amount, as on Analytics.

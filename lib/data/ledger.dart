@@ -3,6 +3,8 @@ import 'package:drift/drift.dart' show OrderingTerm;
 import '../core/period.dart';
 import '../domain/balances.dart';
 import '../domain/bills.dart';
+import '../domain/budget.dart';
+import '../domain/events.dart';
 import '../domain/fund_prices.dart';
 import '../domain/holdings.dart';
 import '../domain/models.dart';
@@ -143,19 +145,75 @@ extension BillsOf on AppDatabase {
   }
 }
 
-/// What [account]'s bills set aside until [period] ends, or null when it has
-/// none that is not archived.
-int? setAsideFor(Iterable<BillFigures> bills, int? account, Period period) {
-  final open = [
-    for (final b in bills)
-      if (b.bill.accountId == account && !b.bill.isArchived) b,
-  ];
-  if (open.isEmpty) return null;
-  return open.fold<int>(
-    0,
-    (sum, b) =>
-        sum + b.schedule.unpaidBefore(period.end).length * b.bill.amountPaise,
+/// A trip or event with its transactions, from any account (SPEC 5.30).
+class EventFigures {
+  /// The list may hold other rows too.
+  EventFigures(this.event, Iterable<TransactionRow> rows)
+    : rows = [...rows.where((r) => r.eventId == event.id)];
+
+  final Event event;
+  final List<TransactionRow> rows;
+
+  late final plan = EventPlan(
+    budget: event.budgetPaise,
+    startsOn: event.startsOn,
+    endsOn: event.endsOn,
+    moves: [
+      for (final r in rows)
+        (
+          at: r.occurredAt,
+          paise: r.amountPaise,
+          refund: r.type == TransactionType.credit,
+        ),
+    ],
   );
+}
+
+extension EventsOf on AppDatabase {
+  Future<List<EventFigures>> eventFigures() async {
+    final rows = await (select(
+      transactions,
+    )..where((t) => t.eventId.isNotNull())).get();
+    return [for (final e in await watchEvents().first) EventFigures(e, rows)];
+  }
+}
+
+/// Spending per category on events kept out of the monthly limits.
+Map<int?, int> outsideLimits(
+  Iterable<TransactionRow> rows,
+  Iterable<Event> events,
+) {
+  final outside = {
+    for (final e in events)
+      if (e.outsideLimits) e.id,
+  };
+  return spendByCategory([
+    for (final r in rows)
+      if (r.type == TransactionType.debit && outside.contains(r.eventId))
+        (r.categoryId, r.amountPaise),
+  ]);
+}
+
+/// What [account]'s bills and events set aside until [period] ends, or null
+/// when nothing is planned: no bill that is not archived and no event that has
+/// not ended.
+int? setAsideFor(
+  Iterable<BillFigures> bills,
+  Iterable<EventFigures> events,
+  int? account,
+  Period period,
+  DateTime today,
+) {
+  final parts = [
+    for (final b in bills)
+      if (b.bill.accountId == account && !b.bill.isArchived)
+        b.schedule.unpaidBefore(period.end).length * b.bill.amountPaise,
+    for (final e in events)
+      if (e.event.accountId == account &&
+          e.plan.phase(today) != EventPhase.ended)
+        e.plan.setAside(period, today),
+  ];
+  return parts.isEmpty ? null : sumPaise(parts);
 }
 
 /// One month of a bill on the Plan page. [payment] settles it, by [row] unless

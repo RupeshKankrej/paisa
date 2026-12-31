@@ -184,6 +184,7 @@ Future<void> _read(
         await db.joinMarkedTransfer(added);
         // While it may be another entry's payment, that comes first.
         if (twin == null) await offerToBills(db, added.id);
+        await db.joinEvent(added.id);
     }
   }
   await log(
@@ -233,6 +234,7 @@ Future<({ParsedMessage parsed, TransactionRow row})?> _parse(
       rawText: raw,
       createdAt: at,
       updatedAt: at,
+      eventAuto: false,
     ),
   );
 }
@@ -535,6 +537,8 @@ Future<void> _fillIn(
     counterparty: Value(kept.counterparty ?? other.counterparty),
     categoryId: Value(kept.categoryId ?? other.categoryId),
     note: Value(kept.note ?? (_changed(kept) ? null : other.note)),
+    // Only one picked by hand: the user may have taken [kept] out of the other.
+    eventId: Value(kept.eventId ?? (other.eventAuto ? null : other.eventId)),
   ),
 );
 
@@ -594,7 +598,7 @@ Future<void> _insertQuickAdd(AppDatabase db, _QuickAdd add) async {
       : await (db.select(db.categories)
               ..where((c) => c.id.equals(id) & c.type.equalsValue(wanted)))
             .getSingleOrNull();
-  await db.addTransaction(
+  final added = await db.addTransaction(
     TransactionsCompanion.insert(
       type: add.type,
       amountPaise: add.paise,
@@ -604,6 +608,7 @@ Future<void> _insertQuickAdd(AppDatabase db, _QuickAdd add) async {
       categoryId: Value(category?.id),
     ),
   );
+  await db.joinEvent(added);
 }
 
 Future<Bank?> _matchBank(AppDatabase db, String raw) async {

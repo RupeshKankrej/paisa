@@ -114,8 +114,14 @@ class BudgetPie {
 
 /// SPEC 5.8. [limits] holds the resolved limit of each category that has one,
 /// in display order. [spend] includes categories with no limit, which have no
-/// slice but do count towards the total.
-BudgetPie budgetPie(Map<int, int> limits, Map<int?, int> spend, int? salary) {
+/// slice but do count towards the total, and so does what each category spent
+/// [outside] its limit on trips (SPEC 5.30).
+BudgetPie budgetPie(
+  Map<int, int> limits,
+  Map<int?, int> spend,
+  int? salary, [
+  Map<int?, int> outside = const {},
+]) {
   final unallocated = salary == null ? 0 : salary - sumPaise(limits.values);
   final uncategorised = spend[null] ?? 0;
   final total = sumPaise(spend.values);
@@ -123,7 +129,12 @@ BudgetPie budgetPie(Map<int, int> limits, Map<int?, int> spend, int? salary) {
   return BudgetPie(
     [
       for (final MapEntry(key: id, value: limit) in limits.entries)
-        PieSlice(SliceKind.category, limit, spend[id] ?? 0, categoryId: id),
+        PieSlice(
+          SliceKind.category,
+          limit,
+          (spend[id] ?? 0) - (outside[id] ?? 0),
+          categoryId: id,
+        ),
       if (unallocated > 0) PieSlice(SliceKind.unallocated, unallocated, 0),
       if (uncategorised > 0)
         PieSlice(SliceKind.uncategorised, uncategorised, uncategorised),

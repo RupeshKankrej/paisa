@@ -251,6 +251,19 @@ final billsProvider = Provider<List<BillFigures>?>((ref) {
   return [for (final b in bills) BillFigures(b, payments)];
 });
 
+final eventListProvider = StreamProvider<List<Event>>(
+  (ref) => ref.watch(databaseProvider).watchEvents(),
+);
+
+/// Every trip and event with its transactions, null until loaded.
+final eventsProvider = Provider<List<EventFigures>?>((ref) {
+  final events = ref.watch(eventListProvider).value;
+  if (events == null || events.isEmpty) return events == null ? null : const [];
+  final rows = ref.watch(everyAccountProvider).value;
+  if (rows == null) return null;
+  return [for (final e in events) EventFigures(e, rows)];
+});
+
 /// Now, as the app last saw it: read again on every resume.
 final nowProvider = Provider<DateTime>((ref) => DateTime.now());
 
@@ -261,9 +274,13 @@ final safeToSpendProvider = Provider.autoDispose.family<SafeToSpend?, String>((
 ) {
   final account = ref.watch(currentAccountProvider)?.id;
   final bills = ref.watch(billsProvider);
+  final events = ref.watch(eventsProvider);
   final rows = ref.watch(transactionsProvider(month)).value;
   final salaries = ref.watch(salaryAmountsProvider).value;
-  if (bills == null || rows == null || salaries == null) return null;
+  if (bills == null || events == null || rows == null || salaries == null) {
+    return null;
+  }
+  final today = ref.watch(nowProvider);
   final period = Period.forMonthKey(month, ref.watch(salaryDayProvider).value);
   return safeToSpend(
     left: leftThisMonth(
@@ -271,9 +288,9 @@ final safeToSpendProvider = Provider.autoDispose.family<SafeToSpend?, String>((
       sumPaise(spendOf(rows).values),
       ref.watch(movedTotalsProvider(month)),
     ),
-    setAside: setAsideFor(bills, account, period),
+    setAside: setAsideFor(bills, events, account, period, today),
     period: period,
-    today: ref.watch(nowProvider),
+    today: today,
   );
 });
 
