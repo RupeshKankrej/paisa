@@ -44,7 +44,7 @@ Status: built on branch `phase-28-widgets` (from `phase-27-buy-check`), not merg
 7. Settings → Face ID & Passcode → turn off Lock Screen Widgets, or lock the phone: see which amounts are hidden.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-31 (`1b7f2aa`, schema 14 as before), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it was not opened from here; the data was not read or copied. Nothing is confirmed on the phone yet. The profiles were not renewed.
+- Installed on the iPhone 15 on 2026-12-31 (`1b7f2aa`, schema 14 as before), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it was not opened from here; the data was not read or copied. Rupesh confirmed the same day that the figures are right and that a circle on Coming up ticks at once. Not yet confirmed on the phone: the daily amount the next morning, the new month's message, a ticked bill's bank message, and amounts hidden while locked. The profiles were not renewed.
 - A bill whose amount varies and that knows no payee can still end as two entries if the bank's amount is not the estimate, as when it is paid from the Plan page (Phase 25).
 - A bank message that arrives while Paisa is closed is in no widget until it is opened (SPEC 6).
 - The older widgets do not count a ticked bill until Paisa is opened (backlog).
