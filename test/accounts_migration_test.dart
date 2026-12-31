@@ -45,6 +45,10 @@ final _schema9 = File('test/fixtures/schema_9.sql').readAsStringSync();
 /// that no format reads.
 final _schema10 = File('test/fixtures/schema_10.sql').readAsStringSync();
 
+/// After the Phase 19 build, which is on the iPhone. The same data, which that
+/// build showed as Phase 18 did.
+final _schema11 = File('test/fixtures/schema_11.sql').readAsStringSync();
+
 /// What that build showed for its savings account. Recorded by running it.
 const _savingsBefore = <String, List<String>>{
   'Activity 2026-11': [
@@ -679,23 +683,59 @@ void main() {
     });
   }
 
-  // The phone has schema 10. Recorded in the same way.
+  // Recorded in the same way. The phone has schema 11.
   final phase18 = jsonDecode(
     File('test/fixtures/schema_10_shown.json').readAsStringSync(),
   ) as Map<String, dynamic>;
-  for (final account in [1, 2]) {
-    testWidgets('from schema 10, account $account shows what it did', (
+  for (final (schema, sql, account) in [
+    for (final account in [1, 2]) ...[
+      (10, _schema10, account),
+      (11, _schema11, account),
+    ],
+  ]) {
+    testWidgets('from schema $schema, account $account shows what it did', (
       tester,
     ) async {
-      final v10 = opened(_schema10);
-      addTearDown(v10.close);
-      await v10.setCurrentAccount(account);
+      final old = opened(sql);
+      addTearDown(old.close);
+      await old.setCurrentAccount(account);
       expect(
-        await amountsOf(tester, v10, openSavings: true, openHoldings: true),
+        await amountsOf(tester, old, openSavings: true, openHoldings: true),
         phase18['$account'],
       );
     });
   }
+
+  test('schema 11 to 12 adds empty tables and changes no row', () async {
+    final v11 = opened(_schema11);
+    addTearDown(v11.close);
+    for (final table in v11.allTables) {
+      expect(
+        await v11.select(table).get(),
+        hasLength(
+          'INSERT INTO "${table.actualTableName}" '
+              .allMatches(_schema11)
+              .length,
+        ),
+        reason: table.actualTableName,
+      );
+    }
+    // They take rows, with their links and their limits.
+    await v11.saveBill(
+      BillsCompanion.insert(
+        accountId: 1,
+        name: 'Rent',
+        emoji: '🏠',
+        amountPaise: 1,
+        dueDay: 5,
+        startsOn: DateTime(2026),
+      ),
+    );
+    await v11.skipBill(1, '2026-01');
+    await v11.skipBill(1, '2026-01');
+    expect(await v11.select(v11.billPayments).get(), hasLength(1));
+    expect(await v11.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+  });
 
   test('schema 10 to 11 changes only the log, which learns what each message '
       'said', () async {
@@ -933,6 +973,7 @@ void main() {
     (8, _schema8),
     (9, _schema9),
     (10, _schema10),
+    (11, _schema11),
   ]) {
     test(
       'a schema $version backup restores over accounts made since',
@@ -990,7 +1031,7 @@ void main() {
         final work = '${dir.path}/work.sqlite';
         final count = version == 5
             ? 10
-            : version == 10
+            : version >= 10
             ? 16
             : 14;
         expect(await prepareRestore(backup, work, live.schemaVersion), count);
@@ -1008,7 +1049,7 @@ void main() {
         expect(
           await live.select(live.transfers).get(),
           hasLength(
-            version == 10
+            version >= 10
                 ? 3
                 : version >= 8
                 ? 2

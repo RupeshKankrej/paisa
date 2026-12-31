@@ -14,6 +14,7 @@ import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../../domain/row_title.dart';
 import '../budgets/category_picker.dart';
+import '../../domain/safe_to_spend.dart';
 import '../ingest/messages_screen.dart';
 import '../investments/holding_entry_sheet.dart';
 import '../transfers/transfer_sheet.dart';
@@ -24,6 +25,7 @@ import '../../app/glass.dart';
 import '../../core/theme/motion.dart';
 
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 
 const _filters = [
   ('All', ExpenseFilter.all),
@@ -154,6 +156,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
                           Center(
                             child: HeroAmount(sumPaise(spendOf(rows).values)),
                           ),
+                          if (ref.watch(safeToSpendProvider(month))
+                              case final safe?)
+                            _SafeLine(safe),
                           const SizedBox(height: 16),
                           DayBarChart(
                             rows: rows,
@@ -294,6 +299,43 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen>
           },
         );
       },
+    );
+  }
+}
+
+/// Under the month's total, and opens Budget (SPEC 5.29).
+class _SafeLine extends StatelessWidget {
+  const _SafeLine(this.safe);
+
+  final SafeToSpend safe;
+
+  @override
+  Widget build(BuildContext context) {
+    final aDay = safe.aDay;
+    return Center(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadii.chip),
+        onTap: () => context.go('/budget'),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Center(
+            widthFactor: 1,
+            child: Text(
+              aDay == null
+                  ? 'Short by ${Money.format(-safe.safe)}'
+                  : 'Safe to spend · ${Money.short(aDay)} a day',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                color: aDay == null
+                    ? context.palette.debit
+                    : context.palette.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

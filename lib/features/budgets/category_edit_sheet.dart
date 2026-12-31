@@ -95,7 +95,7 @@ class SecondaryButton extends StatelessWidget {
   );
 }
 
-/// The name, emoji and colour of a category or an account, and the native emoji
+/// The name, emoji and colour of a category, an account or a bill, and the native emoji
 /// keyboard behind them.
 mixin LookFields<T extends StatefulWidget> on State<T> {
   final name = TextEditingController();
@@ -135,6 +135,7 @@ mixin LookFields<T extends StatefulWidget> on State<T> {
     required String hint,
     required bool autofocus,
     required bool taken,
+    bool withColour = true,
   }) {
     final fieldShape = BoxDecoration(
       color: context.palette.surfaceRaised,
@@ -193,26 +194,27 @@ mixin LookFields<T extends StatefulWidget> on State<T> {
             ),
           ),
         ),
-        Semantics(
-          button: true,
-          label: 'Colour',
-          child: InkWell(
-            key: const Key('category-colour'),
-            borderRadius: BorderRadius.circular(AppRadii.chip),
-            onTap: () {
-              FocusScope.of(context).unfocus();
-              _emojiCall('close');
-              setState(() => showPalette = !showPalette);
-            },
-            child: Container(
-              width: 56,
-              height: 56,
-              alignment: Alignment.center,
-              decoration: fieldShape,
-              child: CircleAvatar(radius: 14, backgroundColor: Color(color)),
+        if (withColour)
+          Semantics(
+            button: true,
+            label: 'Colour',
+            child: InkWell(
+              key: const Key('category-colour'),
+              borderRadius: BorderRadius.circular(AppRadii.chip),
+              onTap: () {
+                FocusScope.of(context).unfocus();
+                _emojiCall('close');
+                setState(() => showPalette = !showPalette);
+              },
+              child: Container(
+                width: 56,
+                height: 56,
+                alignment: Alignment.center,
+                decoration: fieldShape,
+                child: CircleAvatar(radius: 14, backgroundColor: Color(color)),
+              ),
             ),
           ),
-        ),
       ],
     );
   }

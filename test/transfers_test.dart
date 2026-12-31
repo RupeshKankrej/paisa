@@ -333,6 +333,7 @@ void main() {
       rows: await rows(),
       transfers: await transfers(),
       holdings: await db.holdingFigures(),
+      bills: await db.billFigures(),
       categories: await db.watchCategories().first,
       accounts: await db.watchAccounts().first,
       budgets: await db.watchBudgetAmounts().first,
@@ -393,7 +394,7 @@ void main() {
       final json = jsonDecode(
         await exportJson(db, DateTime(2026)),
       ) as Map<String, dynamic>;
-      expect(json['schema_version'], 11);
+      expect(json['schema_version'], 12);
       expect((json['transfers'] as List).single['amountPaise'], 20000);
       expect((json['balance_points'] as List).single['amountPaise'], 5);
     });

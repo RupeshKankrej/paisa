@@ -9,9 +9,11 @@ import '../../data/providers.dart';
 import '../../domain/models.dart';
 import '../../domain/parser/parser.dart';
 import '../../domain/row_title.dart';
+import '../bills/bill_matching.dart';
 import 'ingest.dart';
 
-/// On Activity while a payment of the current account may be in twice.
+/// On Activity while a payment of the current account may be in twice, or may
+/// pay a bill.
 class QuestionsNotice extends ConsumerWidget {
   const QuestionsNotice({super.key});
 
@@ -21,27 +23,43 @@ class QuestionsNotice extends ConsumerWidget {
     final count = (ref.watch(questionsProvider).value ?? const <Question>[])
         .where((q) => q.row.accountId == account)
         .length;
-    if (count == 0) return const SizedBox.shrink();
+    final bills =
+        (ref.watch(billQuestionsProvider).value ?? const <BillQuestion>[])
+            .where((q) => q.row.accountId == account)
+            .length;
+    if (count + bills == 0) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: GroupedCard(
         children: [
-          ListTile(
-            leading: const Icon(Icons.help_outline),
-            title: Text(
-              count == 1
-                  ? 'Is this the same payment?'
-                  : '$count payments to check',
+          for (final (title, detail) in [
+            if (count > 0)
+              (
+                count == 1
+                    ? 'Is this the same payment?'
+                    : '$count payments to check',
+                'A bank message may repeat an entry.',
+              ),
+            if (bills > 0)
+              (
+                bills == 1
+                    ? 'Did this pay a bill?'
+                    : '$bills payments may be bills',
+                'A bill stays set aside until you say.',
+              ),
+          ])
+            ListTile(
+              leading: const Icon(Icons.help_outline),
+              title: Text(title),
+              subtitle: Text(
+                detail,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(builder: (_) => const MessagesScreen()),
+              ),
             ),
-            subtitle: Text(
-              'A bank message may repeat an entry.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute<void>(builder: (_) => const MessagesScreen()),
-            ),
-          ),
         ],
       ),
     );
@@ -72,6 +90,7 @@ class MessagesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final questions = ref.watch(questionsProvider).value ?? const [];
+    final bills = ref.watch(billQuestionsProvider).value ?? const [];
     final asked = {for (final q in questions) q.message.id};
     final unread = [
       for (final m
@@ -85,7 +104,7 @@ class MessagesScreen extends ConsumerWidget {
     );
     return Scaffold(
       appBar: AppBar(title: const Text('Bank messages')),
-      body: questions.isEmpty && unread.isEmpty
+      body: questions.isEmpty && bills.isEmpty && unread.isEmpty
           ? const Center(child: Text('No messages to check'))
           : ListView(
               padding: const EdgeInsets.only(bottom: 32),
@@ -95,6 +114,12 @@ class MessagesScreen extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: _QuestionCard(q),
+                  ),
+                if (bills.isNotEmpty) heading('Did this pay a bill?'),
+                for (final q in bills)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: _BillQuestionCard(q),
                   ),
                 if (unread.isNotEmpty) ...[
                   heading('Not read, so not in any figure'),
@@ -144,6 +169,74 @@ class _UnreadTile extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A payment and the bills it may be, one button each.
+class _BillQuestionCard extends ConsumerWidget {
+  const _BillQuestionCard(this.question);
+
+  final BillQuestion question;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final row = question.row;
+    final caption = Theme.of(context).textTheme.bodySmall;
+    void answer(BillMatch? match) =>
+        answerBillQuestion(ref.read(databaseProvider), question, match);
+    String due(BillMatch m) =>
+        Period.shortDate(Period.dayIn(m.month, m.bill.dueDay));
+    return GroupedCard(
+      children: [
+        ListTile(
+          title: NameAndAmounts(
+            name: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  rowTitle(
+                    name: row.counterparty,
+                    note: row.note,
+                    type: row.type,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(Period.shortDate(row.occurredAt), style: caption),
+              ],
+            ),
+            amounts: Text(Money.format(row.amountPaise)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              for (final m in question.matches) ...[
+                if (m.typed case final typed?)
+                  Text(
+                    'You entered ${Money.format(typed.amountPaise)} for '
+                    '${m.bill.name} yourself. Yes makes the two one entry and '
+                    'keeps what you typed.',
+                    textAlign: TextAlign.center,
+                    style: caption,
+                  ),
+                FilledButton(
+                  onPressed: () => answer(m),
+                  child: Text('Yes, ${m.bill.name} due ${due(m)}'),
+                ),
+              ],
+              OutlinedButton(
+                onPressed: () => answer(null),
+                child: const Text('Not a bill'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _QuestionCard extends ConsumerWidget {

@@ -6,6 +6,7 @@ import '../../data/database.dart';
 import '../../domain/models.dart';
 import '../../domain/parser/parser.dart';
 import '../../domain/same_payment.dart';
+import '../bills/bill_matching.dart';
 
 const _lastReceivedAtKey = 'last_received_at';
 const _formatsKey = 'formats_read';
@@ -158,19 +159,7 @@ Future<void> _read(
   }
 
   if (join is TransactionRow) {
-    await (db.update(
-      db.transactions,
-    )..where((t) => t.id.equals(join.id))).write(
-      TransactionsCompanion(
-        rawText: Value(row.rawText),
-        bank: Value(row.bank),
-        accountLast4: Value(row.accountLast4),
-        refNo: Value(row.refNo),
-        note: (join.note ?? '').isEmpty
-            ? Value(row.note)
-            : const Value.absent(),
-      ),
-    );
+    await db.joinMessage(join, row);
   } else {
     final added = await db
         .into(db.transactions)
@@ -193,6 +182,8 @@ Future<void> _read(
         await db.markAsTrade(added, t.holdingId, match: t);
       default:
         await db.joinMarkedTransfer(added);
+        // While it may be another entry's payment, that comes first.
+        if (twin == null) await offerToBills(db, added.id);
     }
   }
   await log(
@@ -459,6 +450,12 @@ Future<void> answerQuestion(
       );
     }
     if (!same) {
+      if (await _entryOf(db, message) case (
+        entry: final TransactionRow own,
+        row: _,
+      )) {
+        await offerToBills(db, own.id);
+      }
       return _write(
         db,
         message,
@@ -478,7 +475,11 @@ Future<void> answerQuestion(
             !_changed(twin.row);
     final (kept, gone) = keepOwn ? (own, twin) : (twin, own);
     if (kept.entry is TransactionRow) await _fillIn(db, kept.row, gone.row);
-    await db.deleteTransaction(gone.row.id);
+    final payment = await db.deleteTransaction(gone.row.id);
+    if (kept.entry is TransactionRow) {
+      if (payment != null) await db.relinkPayment(payment, kept.row.id);
+      await moveBillQuestion(db, gone.row.id, kept.row.id);
+    }
     if (keepOwn) {
       await _repeats(db, (await _logged(db, message.askAbout!))!, message.id);
       await _write(

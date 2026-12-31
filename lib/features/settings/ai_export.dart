@@ -183,6 +183,40 @@ String aiReport(WorkbookData data, DateTime now) {
     out.writeln('```');
   }
 
+  if (data.bills.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('## Bills and loans')
+      ..writeln()
+      ..writeln(
+        'Due every month. A paid one is already in the transactions above, so '
+        'do not add these to the spending.',
+      )
+      ..writeln()
+      ..writeln(
+        '| Bill | Account | Category | Amount | Due day | Instalments left '
+        '| Next due |',
+      )
+      ..writeln('| --- | --- | --- | --- | --- | --- | --- |');
+    for (final b in data.bills) {
+      final next = b.schedule.nextMonth;
+      out.writeln(
+        '| ${_cell(b.bill.name)} '
+        '| ${_cell(accounts[b.bill.accountId] ?? '')} '
+        '| ${_cell(names[b.bill.categoryId] ?? 'none')} '
+        '| ${b.bill.amountVaries ? 'about ' : ''}'
+        '${_rupees(b.bill.amountPaise)} '
+        '| ${b.bill.dueDay} '
+        '| ${b.schedule.instalmentsLeft ?? 'not a loan'} '
+        '| ${b.bill.isArchived
+            ? 'archived'
+            : next == null
+            ? 'finished'
+            : _date(b.schedule.dueIn(next))} |',
+      );
+    }
+  }
+
   if (data.holdings.isNotEmpty) {
     out
       ..writeln()

@@ -29,6 +29,7 @@ class _PaisaAppState extends ConsumerState<PaisaApp> {
         _drainInbox();
         _refreshPrices();
         ref.invalidate(widgetSummaryProvider);
+        ref.invalidate(nowProvider);
         ref.invalidate(glassProvider);
       },
     );

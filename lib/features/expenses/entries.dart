@@ -55,8 +55,8 @@ mixin EntryDeletion<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final Future<void> Function() undo;
     switch (entry) {
       case final TransactionRow r:
-        await db.deleteTransaction(r.id);
-        undo = () => db.restoreTransaction(r);
+        final payment = await db.deleteTransaction(r.id);
+        undo = () => db.restoreTransaction(r, payment);
       case final Transfer t:
         await db.deleteTransfer(t.id);
         undo = () => db.restoreTransfer(t);

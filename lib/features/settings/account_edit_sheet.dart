@@ -317,7 +317,10 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
         tradesOf(
           ref.watch(everyTradeProvider).value ?? const [],
           account.id,
-        ).isNotEmpty;
+        ).isNotEmpty ||
+        (ref.watch(billsProvider) ?? const []).any(
+          (b) => b.bill.accountId == account.id,
+        );
     if (ref.watch(defaultAccountIdProvider).value == account.id) return null;
     final (label, action) = account.isArchived
         ? ('Unarchive', (AppDatabase db) => _setArchived(db, account, false))

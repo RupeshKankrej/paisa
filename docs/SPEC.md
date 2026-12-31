@@ -597,11 +597,11 @@ Salary accounts with a salary only, and only the current period. Other periods, 
 
 **Paid.** A payment links one month of a bill to one transaction. The expense is in "spent" and in its category like any other; the bill leaves "set aside" in the same change, so nothing is counted twice. Ways to get there:
 - **By a bank message.** A debit in the bill's account is linked by itself only when its payee is the bill's payee and the amount is equal, or the bill's amount varies, and it is dated from 10 days before that due day to the day before the next one. The payee is learnt from the first payment the user links, and compared without case or punctuation. If only the amount fits, or two bills do, Paisa asks and links nothing.
-- **By hand.** The circle on a bill adds its expense through the add sheet, filled in, or links one already there. If its bank message comes later and fits the bill, the two become one entry, keeping what the user typed (as 5.24).
+- **By hand.** The circle on a bill adds its expense through the add sheet, filled in, or links one already there. If its bank message comes later and fits the bill, the two become one entry, keeping what the user typed (as 5.24). If the two amounts differ, Paisa asks first, as they may be two payments.
 - **Skip this month.** Nothing is due and no expense is made.
 - **Not this bill** unlinks a payment and keeps the expense. Deleting the expense, or marking it as a transfer or an investment, makes the bill unpaid again; Undo links it back.
 
-**Plan page.** Opened from Budget's Set aside card, not a sixth tab. "Before <salary day>" lists the bills by due day with a circle, the due date, "Paid" or "Overdue", and instalments left; then the salary day; then trips and goals once their phases are built. + adds one.
+**Plan page.** Opened from Budget's Set aside card, not a sixth tab, and from Settings → Bills and loans, which is the way to add the first bill. "Before <salary day>" lists the bills by due day with a circle, the due date, "Paid" or "Overdue", and instalments left; then the salary day; then trips and goals once their phases are built. + adds one.
 
 **Budget.** The ring has three arcs of the salary: safe (`income`), set aside (amber `#F0C36A`; a darker amber in light, at least 3:1 on `bg`) and the rest, with a legend, as colour alone must not tell them apart. The centre reads "Safe to spend", the amount and "₹X a day, N days". The line under it keeps "₹X left of ₹Y" and the way to edit the salary. Then the Set aside card, then the category limits as they are. When safe to spend is negative the centre says "Short by ₹X" in `debit` and there is no daily amount.
 

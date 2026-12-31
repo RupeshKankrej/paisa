@@ -13,6 +13,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.accent,
     required this.income,
     required this.debit,
+    required this.setAside,
   });
 
   static const dark = AppPalette(
@@ -25,6 +26,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     accent: Color(0xFFF2F2F2),
     income: AppColors.income,
     debit: AppColors.debit,
+    setAside: Color(0xFFF0C36A),
   );
 
   static const light = AppPalette(
@@ -37,6 +39,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     accent: Color(0xFF1C2227),
     income: Color(0xFF1E7A4F),
     debit: Color(0xFFBF3B45),
+    setAside: Color(0xFFA87008),
   );
 
   final Color bg;
@@ -52,6 +55,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// Income and over-budget text; at least 4.5:1 on [bg] and [surface].
   final Color income;
   final Color debit;
+
+  /// Money for bills in the Budget ring; at least 3:1 on [bg].
+  final Color setAside;
 
   @override
   AppPalette copyWith() => this;
@@ -70,6 +76,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       accent: mix(accent, other.accent),
       income: mix(income, other.income),
       debit: mix(debit, other.debit),
+      setAside: mix(setAside, other.setAside),
     );
   }
 }

@@ -8,12 +8,14 @@ import '../../domain/balances.dart';
 import '../../domain/budget.dart';
 import '../../domain/holdings.dart';
 import '../../domain/models.dart';
+import '../../domain/safe_to_spend.dart';
 
 /// What a workbook is made from; every list is the whole table.
 typedef WorkbookData = ({
   List<TransactionRow> rows,
   List<Transfer> transfers,
   List<HoldingFigures> holdings,
+  List<BillFigures> bills,
   List<Category> categories,
   List<Account> accounts,
   Map<int, Map<int, Map<String?, int>>> budgets, // by account, then category
@@ -39,14 +41,14 @@ String workbookFileName(String month, int? salaryDay) {
 /// The Expenses, Income and Summary sheets of SPEC 5.10 for one period, and
 /// Transfers when it has any. Investments has what is held now, whatever the
 /// period, then the period's purchases and sales.
-List<int> monthWorkbook(WorkbookData data, String month) {
+List<int> monthWorkbook(WorkbookData data, String month, {DateTime? now}) {
   final excel = Excel.createExcel();
   final rows = _rowsIn(data, month);
   final first = excel.getDefaultSheet()!;
   excel.rename(first, 'Expenses');
   _writeRows(excel['Expenses'], data, rows, TransactionType.debit);
   _writeRows(excel['Income'], data, rows, TransactionType.credit);
-  _writeSummary(excel['Summary'], data, month, rows);
+  _writeSummary(excel['Summary'], data, month, rows, now ?? DateTime.now());
   final transfers = _transfersIn(data, month);
   if (transfers.isNotEmpty) {
     _writeTransfers(excel['Transfers'], data, transfers);
@@ -57,7 +59,7 @@ List<int> monthWorkbook(WorkbookData data, String month) {
 
 /// One sheet per period with data, oldest first, stacking the same three parts,
 /// then Investments with every purchase and sale.
-List<int> allMonthsWorkbook(WorkbookData data) {
+List<int> allMonthsWorkbook(WorkbookData data, {DateTime? now}) {
   final excel = Excel.createExcel();
   final first = excel.getDefaultSheet()!;
   final months = {
@@ -91,7 +93,7 @@ List<int> allMonthsWorkbook(WorkbookData data) {
       _writeTransfers(sheet, data, transfers);
       sheet.appendRow([TextCellValue('')]);
     }
-    _writeSummary(sheet, data, month, rows);
+    _writeSummary(sheet, data, month, rows, now ?? DateTime.now());
   }
   _writeInvestments(excel, data, _trades(data));
   return excel.encode()!;
@@ -285,6 +287,7 @@ void _writeSummary(
   WorkbookData data,
   String month,
   List<TransactionRow> rows,
+  DateTime now,
 ) {
   final used = {
     for (final r in rows) r.accountId,
@@ -300,7 +303,7 @@ void _writeSummary(
       if (i > 0) sheet.appendRow([TextCellValue('')]);
       _appendBold(sheet, [TextCellValue(a.name)]);
     }
-    _writeAccountSummary(sheet, data, month, a, rowsOf(rows, a.id));
+    _writeAccountSummary(sheet, data, month, a, rowsOf(rows, a.id), now);
   }
 }
 
@@ -311,6 +314,7 @@ void _writeAccountSummary(
   String month,
   Account account,
   List<TransactionRow> rows,
+  DateTime now,
 ) {
   final spend = spendOf(rows);
   final spent = sumPaise(spend.values);
@@ -336,7 +340,20 @@ void _writeAccountSummary(
   if (trades.into > 0) amountRow('From investments', trades.into);
   if (hasSalary) {
     final moved = addMoved(transfers, trades);
-    amountRow('Remaining', leftThisMonth(salary, spent, moved));
+    final left = leftThisMonth(salary, spent, moved);
+    amountRow('Remaining', left);
+    // Only the month it is now has something to set aside (SPEC 5.29).
+    final period = Period.forMonthKey(month, data.salaryDay);
+    final safe = safeToSpend(
+      left: left,
+      setAside: setAsideFor(data.bills, account.id, period),
+      period: period,
+      today: now,
+    );
+    if (safe != null) {
+      amountRow('Set aside', safe.setAside);
+      amountRow('Safe to spend', safe.safe);
+    }
   }
   sheet.appendRow([TextCellValue('')]);
   _appendBold(sheet, [

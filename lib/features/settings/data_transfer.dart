@@ -56,6 +56,8 @@ Future<String> exportJson(AppDatabase db, DateTime now) async {
     'holdings': json(await db.select(db.holdings).get()),
     'trades': json(await db.select(db.trades).get()),
     'holding_prices': json(await db.select(db.holdingPrices).get()),
+    'bills': json(await db.select(db.bills).get()),
+    'bill_payments': json(await db.select(db.billPayments).get()),
   });
 }
 

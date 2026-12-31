@@ -59,6 +59,8 @@
 - Bank emails read on Android itself, for a person who has no iPhone (SPEC 5.26). Matters once a friend with only Android joins.
 - What friends need to join: sign-in emails, a way to install, a privacy note (SPEC 5.28).
 - Check: with the phone in light and Paisa set to Dark, the add sheet opened by a widget link at launch can get the light background under white text. `showTransactionSheet` reads its colour once, before the saved appearance has loaded. Seen in a render on 2026-12-31, not on the iPhone.
+- Bills of an account that is changed from salary to savings are kept but no page lists them until it is changed back.
+- One payment that covers two months of a bill, or two bills (Phase 25 links one month to one transaction).
 - Bills that are not monthly: weekly, quarterly, yearly (SPEC 5.29).
 - Offer a bill when the same payee is paid about the same amount three months in a row (SPEC 5.29).
 - Loan interest, and debts taken off the combined total (SPEC 5.29).

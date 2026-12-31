@@ -9,7 +9,9 @@ import '../domain/balances.dart';
 import '../domain/budget.dart';
 import '../domain/dashboards.dart';
 import '../domain/models.dart';
+import '../domain/safe_to_spend.dart';
 import '../domain/widget_summary.dart';
+import '../features/bills/bill_matching.dart';
 import '../features/ingest/inbox_reader.dart';
 import '../features/ingest/ingest.dart';
 import '../widget/widget_bridge.dart';
@@ -86,6 +88,11 @@ final failedMessagesProvider = StreamProvider<List<IngestLogRow>>(
 /// Payments that may be in Paisa twice, for the user to say (SPEC 5.24).
 final questionsProvider = StreamProvider<List<Question>>(
   (ref) => watchQuestions(ref.watch(databaseProvider)),
+);
+
+/// Bank messages that may pay a bill, for the user to say (SPEC 5.29).
+final billQuestionsProvider = StreamProvider<List<BillQuestion>>(
+  (ref) => watchBillQuestions(ref.watch(databaseProvider)),
 );
 
 /// Archived ones included, as their rows can still be looked at.
@@ -226,6 +233,48 @@ final holdingsProvider = Provider<List<HoldingFigures>?>((ref) {
   final prices = ref.watch(_everyPriceProvider).value;
   if (holdings == null || trades == null || prices == null) return null;
   return [for (final h in holdings) HoldingFigures(h, trades, prices)];
+});
+
+final _everyBillProvider = StreamProvider<List<Bill>>(
+  (ref) => ref.watch(databaseProvider).watchBills(),
+);
+
+final _everyBillPaymentProvider = StreamProvider<List<BillPayment>>(
+  (ref) => ref.watch(databaseProvider).watchBillPayments(),
+);
+
+/// Every account's bills, archived ones included, null until loaded.
+final billsProvider = Provider<List<BillFigures>?>((ref) {
+  final bills = ref.watch(_everyBillProvider).value;
+  final payments = ref.watch(_everyBillPaymentProvider).value;
+  if (bills == null || payments == null) return null;
+  return [for (final b in bills) BillFigures(b, payments)];
+});
+
+/// Now, as the app last saw it: read again on every resume.
+final nowProvider = Provider<DateTime>((ref) => DateTime.now());
+
+/// The current account's, null wherever it is not shown (SPEC 5.29).
+final safeToSpendProvider = Provider.autoDispose.family<SafeToSpend?, String>((
+  ref,
+  month,
+) {
+  final account = ref.watch(currentAccountProvider)?.id;
+  final bills = ref.watch(billsProvider);
+  final rows = ref.watch(transactionsProvider(month)).value;
+  final salaries = ref.watch(salaryAmountsProvider).value;
+  if (bills == null || rows == null || salaries == null) return null;
+  final period = Period.forMonthKey(month, ref.watch(salaryDayProvider).value);
+  return safeToSpend(
+    left: leftThisMonth(
+      resolveAmount(salaries, month),
+      sumPaise(spendOf(rows).values),
+      ref.watch(movedTotalsProvider(month)),
+    ),
+    setAside: setAsideFor(bills, account, period),
+    period: period,
+    today: ref.watch(nowProvider),
+  );
 });
 
 /// An account's history and balance, null until loaded.

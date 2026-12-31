@@ -1,5 +1,8 @@
+import 'package:drift/drift.dart' show OrderingTerm;
+
 import '../core/period.dart';
 import '../domain/balances.dart';
+import '../domain/bills.dart';
 import '../domain/fund_prices.dart';
 import '../domain/holdings.dart';
 import '../domain/models.dart';
@@ -105,6 +108,101 @@ extension HoldingsOf on AppDatabase {
         HoldingFigures(h, all, prices),
     ];
   }
+}
+
+/// A bill with its payments and what is still to pay (SPEC 5.29).
+class BillFigures {
+  /// The list may hold other bills' too.
+  BillFigures(this.bill, Iterable<BillPayment> payments)
+    : payments = [...payments.where((p) => p.billId == bill.id)];
+
+  final Bill bill;
+  final List<BillPayment> payments;
+
+  late final schedule = BillSchedule(
+    dueDay: bill.dueDay,
+    startsOn: bill.startsOn,
+    instalments: bill.instalments,
+    settled: {for (final p in payments) p.dueMonth: p.transactionId != null},
+    isArchived: bill.isArchived,
+  );
+
+  bool get wasPaid => payments.any((p) => p.transactionId != null);
+}
+
+extension BillsOf on AppDatabase {
+  /// Plain reads: this also runs inside the transaction that adds a message.
+  Future<List<BillFigures>> billFigures() async {
+    final payments = await select(billPayments).get();
+    return [
+      for (final b in await (select(
+        bills,
+      )..orderBy([(b) => OrderingTerm(expression: b.id)])).get())
+        BillFigures(b, payments),
+    ];
+  }
+}
+
+/// What [account]'s bills set aside until [period] ends, or null when it has
+/// none that is not archived.
+int? setAsideFor(Iterable<BillFigures> bills, int? account, Period period) {
+  final open = [
+    for (final b in bills)
+      if (b.bill.accountId == account && !b.bill.isArchived) b,
+  ];
+  if (open.isEmpty) return null;
+  return open.fold<int>(
+    0,
+    (sum, b) =>
+        sum + b.schedule.unpaidBefore(period.end).length * b.bill.amountPaise,
+  );
+}
+
+/// One month of a bill on the Plan page. [payment] settles it, by [row] unless
+/// it was skipped.
+typedef PlanLine = ({
+  BillFigures figures,
+  String month,
+  DateTime due,
+  BillPayment? payment,
+  TransactionRow? row,
+});
+
+/// Everything still to pay before [period] ends, and what was settled for it or
+/// paid in it, by due day.
+List<PlanLine> planLines(
+  Iterable<BillFigures> bills,
+  Period period,
+  Map<int, TransactionRow> rows,
+) {
+  bool inside(DateTime at) =>
+      !at.isBefore(period.start) && at.isBefore(period.end);
+  return [
+    for (final b in bills) ...[
+      for (final month in b.schedule.unpaidBefore(period.end))
+        (
+          figures: b,
+          month: month,
+          due: b.schedule.dueIn(month),
+          payment: null,
+          row: null,
+        ),
+      for (final p in b.payments)
+        if (rows[p.transactionId] case final row
+            when inside(b.schedule.dueIn(p.dueMonth)) ||
+                row != null && inside(row.occurredAt))
+          (
+            figures: b,
+            month: p.dueMonth,
+            due: b.schedule.dueIn(p.dueMonth),
+            payment: p,
+            row: row,
+          ),
+    ],
+  ]..sort((a, b) {
+    final byDue = a.due.compareTo(b.due);
+    return byDue != 0 ? byDue : a.figures.bill.id - b.figures.bill.id;
+  });
 }
 
 HoldingsSum sumOf(Iterable<HoldingFigures> holdings) => HoldingsSum([

@@ -10,6 +10,7 @@ import '../../data/database.dart';
 import '../../data/price_updates.dart';
 import '../../data/providers.dart';
 import '../../domain/models.dart';
+import '../bills/plan_screen.dart';
 import '../budgets/manage_categories_screen.dart';
 import '../ingest/messages_screen.dart';
 import '../investments/prices_screen.dart';
@@ -147,6 +148,12 @@ class SettingsScreen extends ConsumerWidget {
     final salaryDay = ref.watch(salaryDayProvider).value;
     final mode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
     final data = DataActions(context, ref);
+    // Bills belong to a salary account: the one the tabs show, or the first.
+    final billAccount = account?.kind == AccountKind.salary
+        ? account
+        : (ref.watch(accountsProvider).value ?? const <Account>[])
+              .where((a) => a.kind == AccountKind.salary && !a.isArchived)
+              .firstOrNull;
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
@@ -208,6 +215,13 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+              // Budget has a way in only once there is a bill.
+              if (billAccount != null)
+                _Row(
+                  icon: Icons.receipt_outlined,
+                  title: 'Bills and loans',
+                  onTap: () => openPlan(context, billAccount.id),
+                ),
             ],
           ),
           const _SectionTitle('Investments'),
@@ -254,6 +268,14 @@ class SettingsScreen extends ConsumerWidget {
                 _Row(
                   icon: Icons.help_outline,
                   title: 'Possible duplicates',
+                  value: '${asked.length}',
+                  onTap: () => _openMessages(context),
+                ),
+              if (ref.watch(billQuestionsProvider).value case final asked?
+                  when asked.isNotEmpty)
+                _Row(
+                  icon: Icons.help_outline,
+                  title: 'Possible bill payments',
                   value: '${asked.length}',
                   onTap: () => _openMessages(context),
                 ),

@@ -29,6 +29,9 @@ typedef SavedTransaction = ({
   int? accountId,
 });
 
+/// The month of a bill that a new expense pays (SPEC 5.29).
+typedef BillToPay = ({Bill bill, String month});
+
 /// Add when [existing] is null, otherwise edit (SPEC 5.3, 5.4). Returns what
 /// was saved, or null if dismissed.
 Future<SavedTransaction?> showTransactionSheet(
@@ -38,6 +41,7 @@ Future<SavedTransaction?> showTransactionSheet(
   TransactionType? startType,
   int? startCategory,
   int? startAccount,
+  BillToPay? pays,
 }) => showAppSheet<SavedTransaction>(
   context,
   useSafeArea: true,
@@ -48,6 +52,7 @@ Future<SavedTransaction?> showTransactionSheet(
     startType,
     startCategory,
     startAccount,
+    pays,
   ),
 );
 
@@ -61,6 +66,7 @@ Future<void> openTransactionSheet(
   TransactionType? startType,
   int? startCategory,
   int? startAccount,
+  BillToPay? pays,
 ]) async {
   final open = ref.read(transactionSheetOpenProvider.notifier);
   if (open.state) return;
@@ -72,6 +78,7 @@ Future<void> openTransactionSheet(
     startType: startType,
     startCategory: startCategory,
     startAccount: startAccount,
+    pays: pays,
   ).whenComplete(() => open.state = false);
   if (saved == null || !context.mounted) return;
   ref.read(pickedMonthProvider.notifier).state = Period.containing(
@@ -100,6 +107,7 @@ class _TransactionSheet extends ConsumerStatefulWidget {
     this.startType,
     this.startCategory,
     this.startAccount,
+    this.pays,
   );
 
   final TransactionRow? existing;
@@ -107,6 +115,7 @@ class _TransactionSheet extends ConsumerStatefulWidget {
   final TransactionType? startType;
   final int? startCategory;
   final int? startAccount;
+  final BillToPay? pays;
 
   @override
   ConsumerState<_TransactionSheet> createState() => _TransactionSheetState();
@@ -163,14 +172,17 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
 
   void _load() {
     final existing = widget.existing;
-    _amount = existing == null ? '' : Money.keypadText(existing.amountPaise);
-    _title.text = existing?.counterparty ?? '';
+    final bill = widget.pays?.bill;
+    final paise = existing?.amountPaise ?? bill?.amountPaise;
+    _amount = paise == null ? '' : Money.keypadText(paise);
+    _title.text = existing?.counterparty ?? bill?.name ?? '';
     _note.text = existing?.note ?? '';
     _editing = _shown = null;
     _morph.value = 0;
     _type = existing?.type ?? widget.startType ?? TransactionType.debit;
-    _categoryId = _stripFirst = existing?.categoryId ?? widget.startCategory;
-    _accountId = existing?.accountId ?? widget.startAccount;
+    _categoryId = _stripFirst =
+        existing?.categoryId ?? widget.startCategory ?? bill?.categoryId;
+    _accountId = existing?.accountId ?? widget.startAccount ?? bill?.accountId;
     _date = existing?.occurredAt ?? DateTime.now();
     _error = null;
   }
@@ -367,9 +379,15 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     );
     final existing = widget.existing;
     if (existing == null) {
-      await db.addTransaction(
-        row.copyWith(source: const Value(TransactionSource.manual)),
-      );
+      await db.transaction(() async {
+        final id = await db.addTransaction(
+          row.copyWith(source: const Value(TransactionSource.manual)),
+        );
+        final pays = widget.pays;
+        if (pays != null && _type == TransactionType.debit) {
+          await db.linkPayment(pays.bill.id, pays.month, id, byUser: true);
+        }
+      });
     } else {
       await db.updateTransaction(existing.id, row);
     }

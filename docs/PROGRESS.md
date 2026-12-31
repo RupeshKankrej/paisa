@@ -1,5 +1,44 @@
 # Progress
 
+## Phase 25: Bills and safe to spend (2026-12-31)
+
+Status: built on branch `phase-25-bills` (from `phase-25-31-spec`), not merged or pushed. SPEC 5.29. **Not on the iPhone, which has Phase 19 (schema 11).**
+
+### What was built
+- **Bills and loans** in Settings → Bills and loans: name, emoji, amount or estimate, due day, start, category, account, instalments left. Archive once paid, delete before that.
+- **Plan page**, from there or from Budget's Set aside card. The circle on a bill adds its expense, links one already in Paisa, or skips the month; on a paid one it opens the expense or takes the link back.
+- **Budget** ring in three parts with a legend, the daily amount, and the Set aside card. **Activity** has one line under the total.
+- **Bank messages** pay a bill by themselves when payee and amount fit. Otherwise Paisa asks, on Activity and in Settings → Possible bill payments.
+- **Exports:** both tables in JSON, set aside and safe to spend in Excel's Summary for the current month, the bills in the AI report without payees.
+- **Data:** schema 12 adds `bills` and `bill_payments` and changes no other table. The sums are in `lib/domain/bills.dart` and `safe_to_spend.dart`.
+
+### Decisions
+- The first bill is added from Settings, as Budget must look as before until there is one.
+- A hand-typed payment and its bank message join by themselves only when their amounts are equal and they are within 7 days. With different amounts Paisa asks, as joining would hide a second payment. Yes keeps the typed amount.
+- A bill that varies with no known payee is never asked about: every payment would fit. Link its first payment by hand.
+- Not this bill forgets the payee if only that payment had taught it.
+- A new due day does not bring back a month from before the change.
+- The payments still to ask about are ids in the `settings` table, so the tables stay as in SPEC 3.2.
+- Bills can be added to salary accounts only.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 554 passed, 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_11.sql` was recorded from the Phase 19 build before any change. After the upgrade every amount on every tab is the same, for both accounts. Backups from schema 5 to 11 restore.
+- January 2027 worked by hand: salary 1,00,000, spent 12,345.67, moved out 10,000, bills 32,500, 20 days: 45,154.33 safe, 2,257 a day. Paying the rent leaves it unchanged.
+- Rendered with invented data: Activity, Budget, Plan and the Add bill sheet in light and dark, iPhone 15 and SE, normal and 1.35x text. No overflow. Not run on a simulator or phone.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure and tab is as before; Settings has a new Bills and loans row.
+2. Add the rent. Budget and Activity show safe to spend; check one month by hand.
+3. When a bill's bank SMS arrives, answer Yes to "Did this pay a bill?". The next month links by itself.
+4. Pay a bill with its circle before its SMS arrives: one entry afterwards, or a question.
+5. Delete a paid bill's expense on Activity, then Undo.
+6. Leave Paisa open overnight and return to it: the daily amount is the new day's.
+
+### Open issues
+- The payee is matched to the letter apart from case and punctuation. If a bank writes one payee in two ways, Paisa asks each time.
+- Phase 19's own checks on the phone are still open (below).
+
 ## Planning: phases 25 to 31 (2026-12-31)
 
 Documents only, on branch `phase-25-31-spec` (from `phase-19-email-alerts`), not merged or pushed. No code changed and nothing to verify on the device.

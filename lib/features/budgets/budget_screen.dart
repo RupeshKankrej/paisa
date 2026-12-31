@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,12 +9,16 @@ import '../../app/month_picker.dart';
 import '../../app/shell_widgets.dart';
 import '../../core/money.dart';
 import '../../core/month_key.dart';
+import '../../core/period.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/providers.dart';
 import '../../domain/balances.dart';
 import '../../domain/budget.dart';
 import '../../domain/models.dart';
+import '../../data/ledger.dart';
+import '../../domain/safe_to_spend.dart';
+import '../bills/plan_screen.dart';
 import '../expenses/entries.dart';
 import '../settings/savings_screen.dart';
 import 'category_picker.dart';
@@ -81,6 +87,7 @@ class BudgetScreen extends ConsumerWidget {
     final spend = spendOf(rows);
     final uncategorised = rows.where((r) => r.categoryId == null).length;
     final byId = {for (final c in categories) c.id: c};
+    final safe = ref.watch(safeToSpendProvider(month));
     return ListView(
       // The ring's stroke reaches 12 past its box, which a scrolling list clips.
       padding: listClearance(context).copyWith(top: 12),
@@ -89,8 +96,10 @@ class BudgetScreen extends ConsumerWidget {
           child: _SalaryRing(
             account: ref.watch(currentAccountProvider),
             spent: sumPaise(spend.values),
+            safe: safe,
           ),
         ),
+        if (safe != null) _RingLegend(safe),
         if (resolveAmount(
               ref.watch(salaryAmountsProvider).value ?? const {},
               month,
@@ -103,6 +112,7 @@ class BudgetScreen extends ConsumerWidget {
             child: MovedLine(month),
           ),
         const SizedBox(height: 24),
+        if (safe != null) _SetAsideCard(safe.setAside, month),
         if (limits.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -156,13 +166,21 @@ class BudgetScreen extends ConsumerWidget {
 /// The ring is the part of the salary left. Tapping the salary sets that
 /// period's override (SPEC 5.5). A savings account has no salary, so its ring
 /// holds its balance, which no month changes, over what was spent (SPEC 5.21).
+///
+/// With [safe] the salary has three parts instead: safe to spend, set aside,
+/// and the rest (SPEC 5.29).
 class _SalaryRing extends ConsumerWidget {
-  const _SalaryRing({required this.account, required this.spent});
+  const _SalaryRing({
+    required this.account,
+    required this.spent,
+    required this.safe,
+  });
 
   static const _size = 280.0;
 
   final Account? account;
   final int spent;
+  final SafeToSpend? safe;
 
   Future<void> _editSalary(
     BuildContext context,
@@ -223,30 +241,46 @@ class _SalaryRing extends ConsumerWidget {
     final over = remaining != null && remaining < 0;
     final savings = account?.kind == AccountKind.savings;
     final caption = Theme.of(context).textTheme.bodySmall;
+    final safe = this.safe;
+    // Money moved in can leave more than the salary, and then that is the ring.
+    double part(int paise) => remaining == null || salary == 0
+        ? 0
+        : (paise / (safe == null ? salary! : max(salary!, remaining))).clamp(
+            0.0,
+            1.0,
+          );
+    Widget arc(String key, double value, Color color, [Color? background]) =>
+        SizedBox.square(
+          dimension: _size,
+          child: Entrance(
+            duration: const Duration(milliseconds: 650),
+            builder: (context, progress, _) => CircularProgressIndicator(
+              key: Key(key),
+              value: value * progress,
+              strokeWidth: 24,
+              strokeCap: StrokeCap.round,
+              color: color,
+              backgroundColor: background,
+            ),
+          ),
+        );
     return Center(
       child: SizedBox.square(
         dimension: _size,
         child: Stack(
           alignment: Alignment.center,
           children: [
-            SizedBox.square(
-              dimension: _size,
-              child: Entrance(
-                duration: const Duration(milliseconds: 650),
-                builder: (context, progress, _) => CircularProgressIndicator(
-                  key: const Key('salary-left-ring'),
-                  value: remaining == null || salary == 0
-                      ? 0
-                      : (remaining / salary!).clamp(0.0, 1.0) * progress,
-                  strokeWidth: 24,
-                  strokeCap: StrokeCap.round,
-                  color: context.palette.textSecondary,
-                  backgroundColor: over
-                      ? AppColors.delete
-                      : context.palette.surfaceRaised,
-                ),
-              ),
+            // What is set aside shows past the end of the safe arc over it.
+            arc(
+              'salary-left-ring',
+              part(remaining ?? 0),
+              safe == null
+                  ? context.palette.textSecondary
+                  : context.palette.setAside,
+              over ? AppColors.delete : context.palette.surfaceRaised,
             ),
+            if (safe != null && safe.safe > 0)
+              arc('safe-ring', part(safe.safe), context.palette.income),
             SizedBox(
               width: _size - 88,
               child: Column(
@@ -258,7 +292,13 @@ class _SalaryRing extends ConsumerWidget {
                   ],
                   FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: MonthPicker(prefix: savings ? 'Spent' : 'Left'),
+                    child: MonthPicker(
+                      prefix: savings
+                          ? 'Spent'
+                          : safe != null
+                          ? 'Safe to spend'
+                          : 'Left',
+                    ),
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
@@ -267,19 +307,32 @@ class _SalaryRing extends ConsumerWidget {
                             spent,
                             style: Theme.of(context).textTheme.bodyLarge,
                           )
+                        : safe != null && safe.safe < 0
+                        ? Text(
+                            'Short by ${Money.format(-safe.safe)}',
+                            style: Theme.of(context).textTheme.displaySmall
+                                ?.copyWith(color: context.palette.debit),
+                          )
                         : remaining == null
                         ? Text(
                             '—',
                             style: Theme.of(context).textTheme.displaySmall,
                           )
                         : CountUpMoney(
-                            remaining,
+                            safe?.safe ?? remaining,
                             style: Theme.of(context).textTheme.displaySmall
                                 ?.copyWith(
                                   color: over ? context.palette.debit : null,
                                 ),
                           ),
                   ),
+                  if (safe?.aDay case final aDay?)
+                    Text(
+                      '${Money.short(aDay)} a day, ${safe!.days} '
+                      '${safe.days == 1 ? 'day' : 'days'}',
+                      textAlign: TextAlign.center,
+                      style: caption,
+                    ),
                   if (!savings)
                     InkWell(
                       borderRadius: BorderRadius.circular(AppRadii.chip),
@@ -297,6 +350,9 @@ class _SalaryRing extends ConsumerWidget {
                               Text(
                                 salary == null
                                     ? 'Set salary'
+                                    : safe != null
+                                    ? '${Money.format(remaining!)} left of '
+                                          '${Money.format(salary)}'
                                     : 'of ${Money.format(salary)}',
                                 style: caption,
                               ),
@@ -310,7 +366,7 @@ class _SalaryRing extends ConsumerWidget {
                         ),
                       ),
                     ),
-                  if (over)
+                  if (over && safe == null)
                     Text(
                       'Over salary by ${Money.format(-remaining)}',
                       textAlign: TextAlign.center,
@@ -321,6 +377,99 @@ class _SalaryRing extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// What each part of the ring is, as colour alone must not say it.
+class _RingLegend extends StatelessWidget {
+  const _RingLegend(this.safe);
+
+  final SafeToSpend safe;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 16,
+        runSpacing: 4,
+        children: [
+          for (final (color, label) in [
+            (palette.income, 'Safe'),
+            (palette.setAside, 'Set aside'),
+            (
+              safe.left < 0 ? AppColors.delete : palette.surfaceRaised,
+              'Spent or moved',
+            ),
+          ])
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.textSecondary),
+                  ),
+                ),
+                Text(label, style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Opens the Plan page (SPEC 5.29).
+class _SetAsideCard extends ConsumerWidget {
+  const _SetAsideCard(this.paise, this.month);
+
+  final int paise;
+  final String month;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(currentAccountProvider)!.id;
+    final end = Period.forMonthKey(
+      month,
+      ref.watch(salaryDayProvider).value,
+    ).end;
+    final due = [
+      for (final b in ref.watch(billsProvider) ?? const <BillFigures>[])
+        if (b.bill.accountId == account) ...b.schedule.unpaidBefore(end),
+    ].length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: GroupedCard(
+        children: [
+          ListTile(
+            leading: const RingAvatar('🧾', null),
+            title: NameAndAmounts(
+              name: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Set aside'),
+                  Text(switch (due) {
+                    0 => 'No bills left to pay',
+                    1 => '1 bill to pay',
+                    _ => '$due bills to pay',
+                  }, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+              amounts: Text(Money.format(paise)),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openPlan(context, account),
+          ),
+        ],
       ),
     );
   }
