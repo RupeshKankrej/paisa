@@ -525,12 +525,14 @@ void main() {
 
   List<String> shown(WidgetTester tester) => [
     for (final text in tester.widgetList<Text>(
-      // Nor the forecast, which those versions did not have.
+      // Nor the forecast and the insights, which those versions did not have.
       find.byElementPredicate(
         (e) =>
             e.widget is Text &&
             e.findAncestorWidgetOfExactType<Card>()?.key !=
-                const Key('forecast-card'),
+                const Key('forecast-card') &&
+            e.findAncestorWidgetOfExactType<GroupedCard>()?.key !=
+                const Key('insight-card'),
       ),
     ))
       // Not the chart axes (₹50k, ₹0): their window moves with today's date.

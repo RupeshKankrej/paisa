@@ -40,6 +40,21 @@ class Period {
     return forMonthKey(startedHere ? MonthKey.shift(key, 1) : key, salaryDay);
   }
 
+  /// 1 on its first day.
+  int dayNumber(DateTime at) => _daysTo(at) + 1;
+
+  /// In days.
+  int get length => _daysTo(end);
+
+  // In UTC, where every day has 24 hours.
+  int _daysTo(DateTime at) => DateTime.utc(
+    at.year,
+    at.month,
+    at.day,
+  ).difference(DateTime.utc(start.year, start.month, start.day)).inDays;
+
+  bool contains(DateTime at) => !at.isBefore(start) && at.isBefore(end);
+
   /// '28 Oct – 27 Nov'.
   String get rangeLabel {
     final last = end.subtract(const Duration(hours: 12));

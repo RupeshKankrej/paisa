@@ -1,5 +1,51 @@
 # Progress
 
+## Phase 31: Insights and the month review (2026-12-31)
+
+Status: built on branch `phase-31-insights` (from `main`), not merged or pushed. SPEC 5.35. On the iPhone since 2026-12-31.
+
+### What was built
+- **A card on Summary**, for the current period only: the first insight, the sum behind it and how many there are. No card when nothing stands out.
+- **The Insights page**, from that card or from Settings → Insights: at most three insights and one Well done, each with one thing to do. "Not useful" hides that kind; hidden kinds are listed under the insights with "Bring back". The monthly amount to invest is at the bottom.
+- **What they offer** opens the sheet that already exists, filled in: the category's limit, the expenses in the sum, the bill on its new amount, a larger plan for a goal, a transfer, or a purchase of an investment.
+- **The month review**, once, when Paisa is first opened in a new period: left, salary, spent, transferred, invested, what rose and fell most, what was decided against, and one thing to try with "Do this". Earlier ones are behind the clock on the Insights page.
+- **Data:** no schema change, still 15. Three rows in `settings`: `hidden_insights`, `invest_monthly_paise` and `seen_period`. Backup and restore carry them as they do the other settings; the JSON export has no settings, as before. The rules are in `lib/domain/insights.dart`, what they are fed in `lib/data/insights.dart`.
+
+### Decisions
+- **Three full periods:** each is over and has an entry, and the account's first entry is no later than the first day of the oldest. A month Paisa was only used in for a part would make "usual" too low. Someone whose first entry is on day 2 waits one period longer.
+- **One insight of each kind,** the one with the most rupees, or three categories over their limits would leave room for nothing else.
+- **Per account,** as everything else: the one the tabs show. The review too.
+- **Limit** also counts bills still to pay in that category, once. What a day may cost includes today, as safe to spend does. Once the limit is passed it says by how much.
+- **Bill went up** is for a bill last paid in this period, and goes once the bill's amount is what was paid.
+- **Save more** offers the goal closest to its target that can take a larger plan; without one, a transfer to the first savings account; without that, adding one. A salary of 0 counts as none.
+- **Investing** counts purchases from every account, also those that name none, as the amount is the user's for all of them. The user picks the holding and types the amount.
+- **Uncategorised spending** is no category: it is in Small ones only.
+- **The first opening after this update shows no review.** Paisa only notes the period. It also waits while a sheet is open, and a period without entries has no review.
+- In a review the changes are of whole category totals, as on Summary, so bills and trips are in them; they need the period before to be a full one. What it offers to try is worked out as on that period's last day, and a hidden kind is not offered.
+
+### Checks
+- `flutter analyze`: no issues. The whole suite: 772 passed, 3 skipped, as they need the private Quanto file. Formatting is clean.
+- Every limit is tested on both sides with sums worked by hand. Such as: 1,000 in 10 days comes to 3,100 in 31, so a limit of 3,100 is fine and 3,099 is not; usually 5,000, so 6,000 is above usual and 5,999 is not.
+- Tested: with two full periods only Limit and Bill went up appear; the order, three and one; hiding and bringing back; the review once per new period, and changed by an entry added to its period later; a backup with and without the settings.
+- Data from schema 5 to 14 shows the same amounts as before. Those tests leave out the new card.
+- The app builds, unsigned, as a release for the phone.
+- Rendered with invented data: Summary, Insights and a review, in dark on an iPhone 15, in light on an SE, and at 1.35x text on the SE in both. No overflow. These renders use a real font and draw emoji as boxes.
+- **Not run on a simulator or phone.** Not seen: VoiceOver, and the review over a page or sheet left open when the app resumes.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure is as before, and no review comes up.
+2. Summary, on the current month: a card, if anything stands out. Check one sum against the list its button opens.
+3. "Not useful" on one, then "Bring back".
+4. Settings → Insights → To invest every month: set an amount. The insight comes past the middle of the period, if less was bought and the rest is safe to spend.
+5. The clock: open last month's review and compare it with Summary and Budget on that month.
+6. On the next salary day: the review comes up once, and not again on the next opening.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`c740ed7`, schema 15 as before), in place with `devicectl`, after a new backup by Rupesh. It was not opened from here, and the data was not read or copied. Rupesh opened it and confirmed the same day that the figures are right. They did not say which of the other steps above they tried. The profiles were not renewed.
+- New bank messages have no category until one is accepted, so a category can look below usual, and Well done can be wrong, until then (backlog).
+- Save more stays after a plan was raised or a transfer made, until a period ends with less left; "Not useful" hides it (backlog).
+- Still open from before: what Phase 30 lists. The profiles expire on 2027-01-07 at 15:31 IST.
+
 ## Phase 30: Forecast and category suggestions (2026-12-31)
 
 Status: built on branch `phase-30-forecast` (from `main`), not merged or pushed. SPEC 5.34. On the iPhone since 2026-12-31.

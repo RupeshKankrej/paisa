@@ -85,3 +85,7 @@
 - Undo for an accepted category suggestion, and for Accept all (Phase 30).
 - Leave one-off large purchases out of the forecast's everyday pace (SPEC 5.34 counts them).
 - Tap a day on the forecast to see its exact amount (Phase 30).
+- Well done and Above usual know nothing of expenses without a category, so a category can look below usual until new bank messages are categorised (Phase 31).
+- Save more goes on for the rest of the three months after a plan was raised or a transfer made, as SPEC 5.35 looks only at how those periods ended (Phase 31).
+- Say when more than one category would pass its limit, or is above usual. Each kind of insight names only the largest (Phase 31).
+- Tell in the exports what the month review tells (Phase 31).

@@ -13,6 +13,7 @@ import '../../domain/models.dart';
 import '../bills/plan_screen.dart';
 import '../budgets/manage_categories_screen.dart';
 import '../ingest/messages_screen.dart';
+import '../insights/insights_screen.dart';
 import '../investments/prices_screen.dart';
 import 'data_section.dart';
 import '../../app/glass.dart';
@@ -222,6 +223,11 @@ class SettingsScreen extends ConsumerWidget {
                   title: 'Bills, trips and goals',
                   onTap: () => openPlan(context, billAccount.id),
                 ),
+              _Row(
+                icon: Icons.lightbulb_outline,
+                title: 'Insights',
+                onTap: () => openInsights(context),
+              ),
             ],
           ),
           const _SectionTitle('Investments'),

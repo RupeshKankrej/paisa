@@ -14,6 +14,7 @@ import '../../domain/budget.dart';
 import '../../domain/categories.dart';
 import '../../domain/models.dart';
 import '../expenses/entries.dart';
+import '../insights/insights_screen.dart';
 import 'category_picker.dart';
 import 'limit_sheet.dart';
 import '../../app/glass.dart';
@@ -142,6 +143,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           MovedLine(month),
         ],
         const SizedBox(height: 16),
+        InsightCard(month),
         Padding(
           padding: const EdgeInsets.only(right: 16),
           child: Row(
