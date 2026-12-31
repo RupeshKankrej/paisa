@@ -106,6 +106,7 @@ paisa/
 | `events` | id, account\_id, name, emoji, color, budget\_paise, starts\_on, ends\_on, auto\_add, outside\_limits | Phase 26 (5.30). A trip or event. `transactions` gains `event_id` (nullable) and `event_auto`, whether it joined by itself. The two dates are kept at midday, so that they are the same day in another time zone |
 | `wishes` | id, account\_id, name, emoji, price\_paise, category\_id (nullable), is\_need, state (waiting/bought/skipped), ask\_on (nullable), created\_at, decided\_at (nullable) | Phase 27 (5.31). In no total anywhere. `price_paise` is 0 for a shared one until its price is typed; `ask_on` is kept at midday, as an event's days are |
 | `goals` | id, account\_id (a savings one), from\_account\_id (a salary one), name, emoji, color, target\_paise, start\_paise, planned\_paise, is\_archived | Phase 29 (5.33). `transfers` gains `goal_id` (nullable). What is saved is computed, never stored |
+| `sync_records` | sync\_id, table\_name, row\_key, changed\_at, is\_deleted | Phase 22 (5.27). One for every row that syncs, kept by triggers. `row_key` is the row's id on this device, or a setting's key |
 
 `month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise; units and unit prices are integers in ten-thousandths (`_e4`). A credit from the tracked account is **income**; a debit is an **expense**. A transfer between own accounts is neither (5.21), nor is buying or selling an investment (5.22).
 

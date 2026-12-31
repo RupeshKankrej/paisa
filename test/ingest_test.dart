@@ -16,6 +16,10 @@ String line(String text, {String at = '2026-10-30T10:15:30Z'}) =>
 /// Salary and limits as they were before each had an account (schema 6).
 Future<void> rewindBudgets(AppDatabase db) async {
   for (final sql in [
+    for (final t in db.syncedTables)
+      for (final event in ['insert', 'update', 'delete'])
+        'DROP TRIGGER IF EXISTS sync_${t.actualTableName}_$event',
+    'DROP TABLE sync_records',
     'ALTER TABLE transactions DROP COLUMN event_id',
     'ALTER TABLE transactions DROP COLUMN event_auto',
     'DROP TABLE events',

@@ -27,6 +27,8 @@ import 'package:paisa/features/ingest/ingest.dart';
 import 'package:paisa/features/settings/data_transfer.dart';
 import 'package:paisa/main.dart';
 
+import 'sync_records_test.dart' show expectRecorded;
+
 /// A database the Phase 14 app wrote, with sample rows.
 final _schema5 = File('test/fixtures/schema_5.sql').readAsStringSync();
 
@@ -64,6 +66,11 @@ final _schema13 = File('test/fixtures/schema_13.sql').readAsStringSync();
 /// After the Phase 28 build, which is on the iPhone. The same, with one thing on
 /// the waiting list and one skipped.
 final _schema14 = File('test/fixtures/schema_14.sql').readAsStringSync();
+
+/// After the Phase 31 build, which is on the iPhone. The same, with rows in every
+/// table: goals, one of them fed by a transfer, a category and a sender of the
+/// user's own, and two built-in categories they edited.
+final _schema15 = File('test/fixtures/schema_15.sql').readAsStringSync();
 
 /// What that build showed for its savings account. Recorded by running it.
 const _savingsBefore = <String, List<String>>{
@@ -523,16 +530,17 @@ void main() {
   });
   tearDown(() => db.close());
 
-  List<String> shown(WidgetTester tester) => [
+  List<String> shown(WidgetTester tester, {required bool newCards}) => [
     for (final text in tester.widgetList<Text>(
-      // Nor the forecast and the insights, which those versions did not have.
+      // Nor the forecast and the insights, which older versions did not have.
       find.byElementPredicate(
         (e) =>
             e.widget is Text &&
-            e.findAncestorWidgetOfExactType<Card>()?.key !=
-                const Key('forecast-card') &&
-            e.findAncestorWidgetOfExactType<GroupedCard>()?.key !=
-                const Key('insight-card'),
+            (newCards ||
+                e.findAncestorWidgetOfExactType<Card>()?.key !=
+                        const Key('forecast-card') &&
+                    e.findAncestorWidgetOfExactType<GroupedCard>()?.key !=
+                        const Key('insight-card')),
       ),
     ))
       // Not the chart axes (₹50k, ₹0): their window moves with today's date.
@@ -551,6 +559,7 @@ void main() {
     bool openHoldings = false,
     DateTime? now,
     int trips = 0,
+    bool newCards = false,
   }) async {
     Future<void> settle() async {
       await tester.runAsync(
@@ -596,7 +605,7 @@ void main() {
           ),
         );
         await settle();
-        seen['$tab $month'] = shown(tester);
+        seen['$tab $month'] = shown(tester, newCards: newCards);
       }
     }
     if (!openSavings) return seen;
@@ -618,17 +627,17 @@ void main() {
     ]) {
       await tester.tap(tap);
       await settle();
-      seen[name] = shown(tester);
+      seen[name] = shown(tester, newCards: newCards);
     }
     if (now != null) {
       openPlan(tester.element(find.byType(Scaffold).last), 1);
       await settle();
-      seen['Plan'] = shown(tester);
+      seen['Plan'] = shown(tester, newCards: newCards);
     }
     for (var id = 1; id <= trips; id++) {
       openEvent(tester.element(find.byType(Scaffold).last), id);
       await settle();
-      seen['Trip $id'] = shown(tester);
+      seen['Trip $id'] = shown(tester, newCards: newCards);
     }
     return seen;
   }
@@ -801,10 +810,62 @@ void main() {
     });
   }
 
+  // Recorded in the same way, with the forecast and the insights. The phone has
+  // schema 15.
+  final phase31 = jsonDecode(
+    File('test/fixtures/schema_15_shown.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final account in [1, 2]) {
+    testWidgets('from schema 15, account $account shows what it did', (
+      tester,
+    ) async {
+      final old = opened(_schema15);
+      addTearDown(old.close);
+      await old.setCurrentAccount(account);
+      expect(
+        await amountsOf(
+          tester,
+          old,
+          openSavings: true,
+          openHoldings: true,
+          now: DateTime(2026, 11, 20, 9),
+          trips: 3,
+          newCards: true,
+        ),
+        phase31['$account'],
+      );
+    });
+  }
+
+  test('schema 15 to 16 changes no row', () async {
+    final v15 = opened(_schema15);
+    addTearDown(v15.close);
+    for (final table in v15.syncedTables) {
+      final rows = await v15
+          .customSelect('SELECT * FROM "${table.actualTableName}"')
+          .get();
+      expect(
+        [
+          for (final r in rows)
+            'INSERT INTO "${table.actualTableName}" '
+                '(${r.data.keys.map((c) => '"$c"').join(', ')}) VALUES '
+                '(${r.data.values.map(_literal).join(', ')});',
+        ],
+        _schema15
+            .split('\n')
+            .where(
+              (l) => l.startsWith('INSERT INTO "${table.actualTableName}" '),
+            ),
+      );
+    }
+    await expectRecorded(v15);
+    expect(await v15.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+  });
+
   test('schema 14 to 15 adds an empty table and changes no row', () async {
     final v14 = opened(_schema14);
     addTearDown(v14.close);
-    for (final table in v14.allTables) {
+    for (final table in v14.syncedTables) {
       expect(
         await v14.select(table).get(),
         hasLength(
@@ -827,7 +888,7 @@ void main() {
   test('schema 13 to 14 adds an empty table and changes no row', () async {
     final v13 = opened(_schema13);
     addTearDown(v13.close);
-    for (final table in v13.allTables) {
+    for (final table in v13.syncedTables) {
       expect(
         await v13.select(table).get(),
         hasLength(
@@ -856,7 +917,7 @@ void main() {
   test('schema 12 to 13 adds an empty table and changes no row', () async {
     final v12 = opened(_schema12);
     addTearDown(v12.close);
-    for (final table in v12.allTables) {
+    for (final table in v12.syncedTables) {
       expect(
         await v12.select(table).get(),
         hasLength(
@@ -895,7 +956,7 @@ void main() {
   test('schema 11 to 12 adds empty tables and changes no row', () async {
     final v11 = opened(_schema11);
     addTearDown(v11.close);
-    for (final table in v11.allTables) {
+    for (final table in v11.syncedTables) {
       expect(
         await v11.select(table).get(),
         hasLength(
@@ -927,7 +988,7 @@ void main() {
       'said', () async {
     final v10 = opened(_schema10);
     addTearDown(v10.close);
-    for (final table in v10.allTables) {
+    for (final table in v10.syncedTables) {
       expect(
         await v10.select(table).get(),
         hasLength(
@@ -1012,7 +1073,7 @@ void main() {
     addTearDown(v8.close);
     expect(await v8.holdingFigures(), isEmpty);
     final counts = {
-      for (final table in v8.allTables)
+      for (final table in v8.syncedTables)
         table.actualTableName: (await v8.select(table).get()).length,
     };
     // As in the fixture's INSERT lines.
@@ -1054,7 +1115,7 @@ void main() {
     () async {
       final v9 = opened(_schema9);
       addTearDown(v9.close);
-      for (final table in v9.allTables) {
+      for (final table in v9.syncedTables) {
         expect(
           await v9.select(table).get(),
           hasLength(
@@ -1163,6 +1224,7 @@ void main() {
     (12, _schema12),
     (13, _schema13),
     (14, _schema14),
+    (15, _schema15),
   ]) {
     test(
       'a schema $version backup restores over accounts made since',
@@ -1250,6 +1312,8 @@ void main() {
         );
         final count = version == 5
             ? 10
+            : version >= 15
+            ? 22
             : version >= 13
             ? 21
             : version >= 10
@@ -1270,7 +1334,9 @@ void main() {
         expect(
           await live.select(live.transfers).get(),
           hasLength(
-            version >= 13
+            version >= 15
+                ? 6
+                : version >= 13
                 ? 5
                 : version >= 12
                 ? 4
@@ -1298,7 +1364,11 @@ void main() {
           await live.select(live.wishes).get(),
           hasLength(version >= 14 ? 2 : 0),
         );
-        expect(await live.select(live.goals).get(), isEmpty);
+        expect(
+          await live.select(live.goals).get(),
+          hasLength(version >= 15 ? 2 : 0),
+        );
+        await expectRecorded(live);
         expect(
           await live.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,
@@ -1307,6 +1377,12 @@ void main() {
     );
   }
 }
+
+String _literal(Object? value) => switch (value) {
+  null => 'NULL',
+  final num n => '$n',
+  final other => "'${'$other'.replaceAll("'", "''")}'",
+};
 
 GoalsCompanion _goal(int savings) => GoalsCompanion.insert(
   accountId: savings,
