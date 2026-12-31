@@ -219,7 +219,7 @@ class SettingsScreen extends ConsumerWidget {
               if (billAccount != null)
                 _Row(
                   icon: Icons.receipt_outlined,
-                  title: 'Bills, loans and trips',
+                  title: 'Bills, trips and goals',
                   onTap: () => openPlan(context, billAccount.id),
                 ),
             ],

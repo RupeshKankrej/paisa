@@ -33,7 +33,7 @@ extension Plan {
   fileprivate var whyNoSafe: String {
     salaryPaise == nil
       ? "This account has no salary, so no safe to spend"
-      : "Open Paisa to add a bill or a trip"
+      : "Open Paisa to add a bill, a trip or a goal"
   }
 }
 
@@ -349,6 +349,47 @@ private struct TripView: View {
   }
 }
 
+// MARK: - Goal
+
+private struct GoalView: View {
+  let entry: PlanEntry
+
+  var body: some View {
+    PlanCard(entry: entry, link: budgetLink) { plan in
+      if let goal = plan.goal {
+        Tile {
+          VStack(spacing: 3) {
+            ZStack {
+              Circle().stroke(.white.opacity(0.15), lineWidth: 7)
+              Circle().trim(from: 0, to: Double(goal.percent) / 100)
+                .stroke(accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+              VStack(spacing: 0) {
+                Text(goal.emoji).font(.callout).accessibilityHidden(true)
+                Line(
+                  text: "\(goal.percent)%", font: .caption.weight(.semibold), color: .white,
+                  isAmount: true)
+              }
+              .padding(8)
+            }
+            .privacySensitive()
+            .padding(.bottom, 4)
+            Line(text: goal.name, font: .footnote.weight(.semibold), color: .white)
+            Line(
+              text: goal.percent == 100
+                ? "Reached" : "\(moneyShort(goal.savedPaise)) of \(moneyShort(goal.targetPaise))",
+              isAmount: true)
+          }
+          .padding(12)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+      } else {
+        Message("No goal yet. Open Paisa to add one")
+      }
+    }
+  }
+}
+
 // MARK: - Waiting list
 
 private struct WishView: View {
@@ -467,7 +508,7 @@ struct PaisaSafeWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "PaisaSafeWidget", provider: PlanProvider()) { SafeView(entry: $0) }
       .configurationDisplayName("Safe to spend")
-      .description("What is left after bills and trips, and how much that is a day.")
+      .description("What is left after bills, trips and goals, and how much that is a day.")
       .contentMarginsDisabled()
       .supportedFamilies([.systemSmall, .systemMedium])
   }
@@ -490,6 +531,16 @@ struct PaisaTripWidget: Widget {
       .description("What is left of the trip you are on, or the next one.")
       .contentMarginsDisabled()
       .supportedFamilies([.systemSmall, .systemMedium])
+  }
+}
+
+struct PaisaGoalWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "PaisaGoalWidget", provider: PlanProvider()) { GoalView(entry: $0) }
+      .configurationDisplayName("Goal")
+      .description("How far the goal closest to its target is.")
+      .contentMarginsDisabled()
+      .supportedFamilies([.systemSmall])
   }
 }
 

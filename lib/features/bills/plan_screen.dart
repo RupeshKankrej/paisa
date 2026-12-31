@@ -11,12 +11,14 @@ import '../../data/database.dart';
 import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/events.dart';
+import '../../domain/goals.dart';
 import '../../domain/models.dart';
 import '../../domain/row_title.dart';
 import '../budgets/category_picker.dart';
 import '../buying/waiting_list_screen.dart';
 import '../events/event_screen.dart';
 import '../expenses/transaction_sheet.dart';
+import '../goals/goal_sheet.dart';
 import 'bill_sheet.dart';
 
 Future<void> openPlan(BuildContext context, int account) => Navigator.of(
@@ -25,8 +27,8 @@ Future<void> openPlan(BuildContext context, int account) => Navigator.of(
 ).push(MaterialPageRoute<void>(builder: (_) => PlanScreen(account)));
 
 /// One account's bills: those before the salary day, then the rest (SPEC 5.29),
-/// then its trips and events (5.30). Those a savings account pays for are here
-/// too, as that has no Plan page.
+/// then its goals (5.33), trips and events (5.30). Those trips a savings account
+/// pays for are here too, as that has no Plan page.
 class PlanScreen extends ConsumerWidget {
   const PlanScreen(this.accountId, {super.key});
 
@@ -36,6 +38,7 @@ class PlanScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final bills = ref.watch(billsProvider);
     final events = ref.watch(eventsProvider);
+    final goals = ref.watch(goalsProvider);
     final rows = ref.watch(everyAccountProvider).value;
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     final account = accounts.where((a) => a.id == accountId).firstOrNull;
@@ -54,7 +57,7 @@ class PlanScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: bills == null || events == null || rows == null
+      body: bills == null || events == null || goals == null || rows == null
           ? const Center(child: CircularProgressIndicator())
           : _list(
               context,
@@ -73,13 +76,17 @@ class PlanScreen extends ConsumerWidget {
                       ))
                     e,
               ],
+              [
+                for (final g in goals)
+                  if (g.goal.fromAccountId == accountId) g,
+              ],
               rows,
             ),
     );
   }
 
   Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final trip = await showAppSheet<bool>(
+    final add = await showAppSheet<Future<void> Function()>(
       context,
       useSafeArea: true,
       builder: (sheet) => SafeArea(
@@ -87,9 +94,25 @@ class PlanScreen extends ConsumerWidget {
           padding: const EdgeInsets.only(bottom: 16),
           child: Column(
             children: [
-              for (final (emoji, label, detail, trip) in const [
-                ('🧾', 'Bill or loan', 'Due every month', false),
-                ('🧳', 'Trip or event', 'A budget with dates', true),
+              for (final (emoji, label, detail, add) in [
+                (
+                  '🧾',
+                  'Bill or loan',
+                  'Due every month',
+                  () => showBillSheet(context, account: accountId),
+                ),
+                (
+                  '🧳',
+                  'Trip or event',
+                  'A budget with dates',
+                  () => addEvent(context, ref, accountId),
+                ),
+                (
+                  '🎯',
+                  'Goal',
+                  'Something to save for',
+                  () => showGoalSheet(context, account: accountId),
+                ),
               ])
                 ListTile(
                   leading: RingAvatar(emoji, null),
@@ -98,17 +121,14 @@ class PlanScreen extends ConsumerWidget {
                     detail,
                     style: Theme.of(sheet).textTheme.bodySmall,
                   ),
-                  onTap: () => Navigator.of(sheet).pop(trip),
+                  onTap: () => Navigator.of(sheet).pop(add),
                 ),
             ],
           ),
         ),
       ),
     );
-    if (trip == null || !context.mounted) return;
-    await (trip
-        ? addEvent(context, ref, accountId)
-        : showBillSheet(context, account: accountId));
+    if (add != null && context.mounted) await add();
   }
 
   Widget _list(
@@ -116,9 +136,10 @@ class PlanScreen extends ConsumerWidget {
     WidgetRef ref,
     List<BillFigures> bills,
     List<EventFigures> events,
+    List<GoalFigures> goals,
     List<TransactionRow> rows,
   ) {
-    if (bills.isEmpty && events.isEmpty) {
+    if (bills.isEmpty && events.isEmpty && goals.isEmpty) {
       return Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
@@ -126,9 +147,9 @@ class PlanScreen extends ConsumerWidget {
             spacing: 24,
             children: [
               const Text(
-                'Add rent, electricity, a loan or a trip, and Paisa sets the '
-                'money aside until it is paid. Budget then shows what is safe '
-                'to spend.',
+                'Add rent, electricity, a loan, a trip or something to save '
+                'for, and Paisa sets the money aside until it is paid. Budget '
+                'then shows what is safe to spend.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15),
               ),
@@ -139,6 +160,10 @@ class PlanScreen extends ConsumerWidget {
               OutlinedButton(
                 onPressed: () => addEvent(context, ref, accountId),
                 child: const Text('Add trip or event'),
+              ),
+              OutlinedButton(
+                onPressed: () => showGoalSheet(context, account: accountId),
+                child: const Text('Add goal'),
               ),
               BuyRow(accountId),
             ],
@@ -173,6 +198,17 @@ class PlanScreen extends ConsumerWidget {
       ),
       onTap: () => showBillSheet(context, account: accountId, existing: b),
     );
+    String note(GoalPlan plan) {
+      final aside = plan.setAside(period);
+      return plan.isReached
+          ? 'Reached'
+          : plan.planned == 0
+          ? 'Nothing planned'
+          : aside > 0
+          ? '${Money.short(aside)} to transfer before $next'
+          : 'Transferred until $next';
+    }
+
     return ListView(
       padding: EdgeInsets.only(
         bottom: MediaQuery.paddingOf(context).bottom + 32,
@@ -182,7 +218,7 @@ class PlanScreen extends ConsumerWidget {
         Text('Set aside', textAlign: TextAlign.center, style: caption),
         Center(
           child: HeroAmount(
-            setAsideFor(bills, events, accountId, period, today) ?? 0,
+            setAsideFor(bills, events, goals, accountId, period, today) ?? 0,
           ),
         ),
         heading('Before $next'),
@@ -225,6 +261,20 @@ class PlanScreen extends ConsumerWidget {
           heading('Archived'),
           GroupedCard(children: [for (final b in archived) bill(b)]),
         ],
+        for (final (title, isArchived) in [
+          ('Goals', false),
+          ('Archived goals', true),
+        ])
+          if (goals.where((g) => g.goal.isArchived == isArchived).toList()
+              case final list when list.isNotEmpty) ...[
+            heading(title),
+            GroupedCard(
+              children: [
+                for (final g in list)
+                  GoalTile(g, note: isArchived ? null : note(g.plan)),
+              ],
+            ),
+          ],
         for (final (title, list) in [
           ('Trips and events', trips),
           ('Past trips and events', past),

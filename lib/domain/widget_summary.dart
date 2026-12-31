@@ -73,6 +73,7 @@ Map<String, Object?> planSummary({
   >
   bills,
   required Iterable<({String name, String emoji, EventPlan plan})> trips,
+  required ({String name, String emoji, int saved, int target})? goal,
   required ({int id, String name, String emoji, int paise, DateTime? askOn})?
   wish,
 }) {
@@ -138,6 +139,14 @@ Map<String, Object?> planSummary({
             'left_by_day_paise': t.plan.leftByDay(t.plan.end),
           },
     ],
+    'goal': goal == null
+        ? null
+        : {
+            'name': goal.name,
+            'emoji': goal.emoji,
+            'saved_paise': goal.saved,
+            'target_paise': goal.target,
+          },
     'wish': wish == null
         ? null
         : {

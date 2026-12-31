@@ -300,11 +300,16 @@ class TransferTile extends ConsumerWidget {
         .where((a) => a.id == other)
         .firstOrNull
         ?.name;
+    final goal = (ref.watch(goalsProvider) ?? const [])
+        .where((g) => g.goal.id == transfer.goalId)
+        .firstOrNull
+        ?.goal
+        .name;
     final note = transfer.note?.split('\n').first;
     return NeutralTile(
       emoji: '🔁',
       title: '${out ? 'To' : 'From'} ${name ?? 'another account'}',
-      detail: ['Transfer', ?note].join(' · '),
+      detail: ['Transfer', ?goal, ?note].join(' · '),
       amount: '${out ? '-' : '+'}${Money.short(transfer.amountPaise)}',
       under: under,
       onTap: onTap,

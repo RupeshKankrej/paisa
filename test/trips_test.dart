@@ -340,6 +340,7 @@ void main() {
     holdings: await db.holdingFigures(),
     bills: await db.billFigures(),
     events: await db.eventFigures(),
+    goals: await db.goalFigures(),
     categories: await db.watchCategories().first,
     accounts: await db.watchAccounts().first,
     budgets: await db.watchBudgetAmounts().first,

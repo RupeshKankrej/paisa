@@ -266,6 +266,18 @@ final eventsProvider = Provider<List<EventFigures>?>((ref) {
   return [for (final e in events) EventFigures(e, rows)];
 });
 
+final _everyGoalProvider = StreamProvider<List<Goal>>(
+  (ref) => ref.watch(databaseProvider).watchGoals(),
+);
+
+/// Every goal with its transfers, archived ones included, null until loaded.
+final goalsProvider = Provider<List<GoalFigures>?>((ref) {
+  final goals = ref.watch(_everyGoalProvider).value;
+  final transfers = ref.watch(everyTransferProvider).value;
+  if (goals == null || transfers == null) return null;
+  return [for (final g in goals) GoalFigures(g, transfers)];
+});
+
 /// The clock, for tests to set.
 final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
@@ -280,9 +292,14 @@ final safeToSpendProvider = Provider.autoDispose.family<SafeToSpend?, String>((
   final account = ref.watch(currentAccountProvider)?.id;
   final bills = ref.watch(billsProvider);
   final events = ref.watch(eventsProvider);
+  final goals = ref.watch(goalsProvider);
   final rows = ref.watch(transactionsProvider(month)).value;
   final salaries = ref.watch(salaryAmountsProvider).value;
-  if (bills == null || events == null || rows == null || salaries == null) {
+  if (bills == null ||
+      events == null ||
+      goals == null ||
+      rows == null ||
+      salaries == null) {
     return null;
   }
   final today = ref.watch(nowProvider);
@@ -293,7 +310,7 @@ final safeToSpendProvider = Provider.autoDispose.family<SafeToSpend?, String>((
       sumPaise(spendOf(rows).values),
       ref.watch(movedTotalsProvider(month)),
     ),
-    setAside: setAsideFor(bills, events, account, period, today),
+    setAside: setAsideFor(bills, events, goals, account, period, today),
     period: period,
     today: today,
   );
@@ -321,6 +338,8 @@ typedef BuyMoney = ({
   int? salary,
   SafeToSpend? safe,
   int billsAside,
+  // Of each goal that has something set aside.
+  List<({String name, int paise})> goalsAside,
   bool knowsBills,
   Map<int, int> limits,
   Map<int?, int> limitSpend,
@@ -345,6 +364,7 @@ final buyMoneyProvider = Provider.autoDispose.family<BuyMoney?, int>((ref, id) {
   final categories = ref.watch(categoriesProvider).value;
   final bills = ref.watch(billsProvider);
   final events = ref.watch(eventsProvider);
+  final goals = ref.watch(goalsProvider);
   if (account == null ||
       month == null ||
       salaries == null ||
@@ -353,7 +373,8 @@ final buyMoneyProvider = Provider.autoDispose.family<BuyMoney?, int>((ref, id) {
       trades == null ||
       categories == null ||
       bills == null ||
-      events == null) {
+      events == null ||
+      goals == null) {
     return null;
   }
   final rows = rowsOf(month, id);
@@ -374,11 +395,17 @@ final buyMoneyProvider = Provider.autoDispose.family<BuyMoney?, int>((ref, id) {
                 id,
               ),
             ),
-            setAside: setAsideFor(bills, events, id, period, today) ?? 0,
+            setAside: setAsideFor(bills, events, goals, id, period, today) ?? 0,
             period: period,
             today: today,
           ),
-    billsAside: setAsideFor(bills, const [], id, period, today) ?? 0,
+    billsAside: setAsideFor(bills, const [], const [], id, period, today) ?? 0,
+    goalsAside: [
+      for (final GoalFigures(:goal, :plan) in goals)
+        if (goal.fromAccountId == id && !goal.isArchived)
+          if (plan.setAside(period) case final paise when paise > 0)
+            (name: goal.name, paise: paise),
+    ],
     knowsBills: bills.any(
       (b) => b.bill.accountId == id && b.schedule.nextMonth != null,
     ),
@@ -544,6 +571,7 @@ final widgetSummaryProvider = Provider<String?>((ref) {
   final categories = ref.watch(categoriesProvider).value;
   final bills = ref.watch(billsProvider);
   final events = ref.watch(eventsProvider);
+  final goals = ref.watch(goalsProvider);
   final wishes = ref.watch(wishesProvider).value;
   final defaultId = ref.watch(defaultAccountIdProvider).value;
   final account = ref
@@ -558,6 +586,7 @@ final widgetSummaryProvider = Provider<String?>((ref) {
       categories == null ||
       bills == null ||
       events == null ||
+      goals == null ||
       wishes == null ||
       account == null) {
     return null;
@@ -600,7 +629,8 @@ final widgetSummaryProvider = Provider<String?>((ref) {
       period: period,
       today: now,
       left: leftThisMonth(salary, sumPaise(spend.values), moved),
-      setAsideOn: (day) => setAsideFor(bills, events, account.id, period, day),
+      setAsideOn: (day) =>
+          setAsideFor(bills, events, goals, account.id, period, day),
       bills: [
         for (final BillFigures(:bill, :schedule) in bills)
           if (bill.accountId == account.id)
@@ -617,6 +647,13 @@ final widgetSummaryProvider = Provider<String?>((ref) {
           if (event.accountId == account.id)
             (name: event.name, emoji: event.emoji, plan: plan),
       ],
+      goal: _nearestGoal([
+        for (final g in goals)
+          if (!g.goal.isArchived &&
+              (g.goal.fromAccountId == account.id ||
+                  g.goal.accountId == account.id))
+            g,
+      ]),
       wish: _nextWish(wishes.where((w) => w.accountId == account.id)),
     ),
     categories: {
@@ -625,6 +662,23 @@ final widgetSummaryProvider = Provider<String?>((ref) {
     now: now,
   );
 });
+
+/// The one closest to its target, or a reached one when there is no other.
+({String name, String emoji, int saved, int target})? _nearestGoal(
+  List<GoalFigures> goals,
+) {
+  if (goals.isEmpty) return null;
+  int rank(GoalFigures g) => g.plan.isReached ? -1 : g.plan.percent;
+  final GoalFigures(:goal, :plan) = goals.reduce(
+    (a, b) => rank(b) > rank(a) ? b : a,
+  );
+  return (
+    name: goal.name,
+    emoji: goal.emoji,
+    saved: plan.saved,
+    target: plan.target,
+  );
+}
 
 /// The one Paisa asks about next, or the oldest one without a day yet.
 ({int id, String name, String emoji, int paise, DateTime? askOn})? _nextWish(

@@ -478,6 +478,7 @@ struct PaisaWidgets: WidgetBundle {
     PaisaSafeWidget()
     PaisaBillsWidget()
     PaisaTripWidget()
+    PaisaGoalWidget()
     PaisaWishWidget()
     PaisaLockWidget()
   }

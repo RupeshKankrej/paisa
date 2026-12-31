@@ -192,6 +192,26 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(PlanEntry.all(from: jan(8), plan: nil, ticks: [:]).count, 1)
   }
 
+  func testAGoalAsInDart() throws {
+    let goal = try XCTUnwrap(plan().goal)
+    XCTAssertEqual(goal.name, "Sample laptop")
+    XCTAssertEqual(goal.savedPaise, 2_000_000)
+    XCTAssertEqual(goal.percent, 28)
+    func percent(_ saved: Int) -> Int {
+      Plan.Goal(name: "", emoji: "", savedPaise: saved, targetPaise: 7_000_000).percent
+    }
+    XCTAssertEqual([-1, 0, 6_999_999, 7_000_000, 9_000_000].map(percent), [0, 0, 99, 100, 100])
+  }
+
+  func testAFileOfPhase28HasAPlanWithoutAGoal() throws {
+    let plan = try XCTUnwrap(
+      Plan.read(
+        Data(
+          #"{"period_end":"2027-01-28","set_aside_changes":[],"bills":[],"trips":[],"wish":null}"#
+            .utf8)))
+    XCTAssertNil(plan.goal)
+  }
+
   func testAnOlderFileHasNoPlan() {
     XCTAssertNil(
       Plan.read(Data(#"{"month":"2027-01","spent_paise":1,"salary_paise":2}"#.utf8)))

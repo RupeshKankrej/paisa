@@ -102,6 +102,25 @@ void main() {
         ),
       );
 
+  Future<int> goal(
+    String name,
+    int account,
+    int target, {
+    int planned = 1000000,
+    int start = 1000000,
+  }) => db.saveGoal(
+    GoalsCompanion.insert(
+      accountId: account,
+      fromAccountId: 1,
+      name: name,
+      emoji: '💻',
+      color: 1,
+      targetPaise: target,
+      startPaise: start,
+      plannedPaise: planned,
+    ),
+  );
+
   Future<Map<String, dynamic>> published({
     DateTime? at,
     bool Function(Map<String, dynamic>)? until,
@@ -160,6 +179,11 @@ void main() {
         DateTime(2027, 2, 3),
       );
       await spend(120000, DateTime(2027, 1, 7, 12), event: fair);
+      // The 10,000 moved away is all that is planned for it this month.
+      final away = (await db.watchAccounts().first).last.id;
+      final laptop = await goal('Sample laptop', away, 7000000);
+      await goal('Sample bike', away, 9000000, planned: 0);
+      await db.updateTransfer(1, TransfersCompanion(goalId: Value(laptop)));
       await wish('Later', DateTime(2027, 1, 20, 12));
       await wish('Headphones', DateTime(2027, 1, 10, 12));
       await wish('No day yet', null);
@@ -186,6 +210,12 @@ void main() {
         500000,
         for (var i = 0; i < 6; i++) 380000,
       ]);
+      expect(json['goal'], {
+        'name': 'Sample laptop',
+        'emoji': '💻',
+        'saved_paise': 2000000,
+        'target_paise': 7000000,
+      });
       expect((json['wish'] as Map)['name'], 'Headphones');
 
       json.remove('updated_at'); // in UTC, and so not the same everywhere
@@ -222,6 +252,27 @@ void main() {
         expect(none['trips'], isEmpty);
       },
     );
+
+    test('the goal is the closest to its target that is not reached', () async {
+      await january();
+      final away = (await db.watchAccounts().first).last.id;
+      expect((await published())['goal'], isNull);
+      final done = await goal('Done', away, 1000000);
+      expect(
+        (await published(until: (j) => j['goal'] != null))['goal']['name'],
+        'Done',
+      );
+      await goal('Far', away, 9000000);
+      final near = await goal('Near', away, 2000000);
+      await goal('Middle', away, 4000000);
+      expect((await published())['goal']['name'], 'Near');
+      await db.setGoalArchived(near, true);
+      expect((await published())['goal']['name'], 'Middle');
+      // Kept in the default account, it is that one's too.
+      await db.setDefaultAccount(away);
+      expect((await published())['goal']['name'], 'Middle');
+      await db.deleteGoal(done);
+    });
 
     test('follows the default account, not the one shown', () async {
       await january();
@@ -268,6 +319,7 @@ void main() {
         ),
       ),
       trips: const [],
+      goal: null,
       wish: null,
     );
     List<Object?> months(Map<String, Object?> plan) => [

@@ -19,10 +19,12 @@ void main() {
     bool slept = false,
     int sleepFrom = defaultSleepFrom,
     SafeToSpend money = now,
+    int goals = 0,
   }) => BuyCheck(
     price: price,
     isNeed: need,
     now: money,
+    goalsAside: goals,
     wholeLimit: whole,
     limitLeft: left,
     slept: slept,
@@ -59,6 +61,27 @@ void main() {
       BuyRule.overSafe,
       '₹600 more than is safe to spend',
     );
+  });
+
+  test('1: what would fit without the goals is Wait, and names the goal', () {
+    expect(BuyRule.delaysGoal.answer, BuyAnswer.wait);
+    // 4,000 of the 10,000 set aside is for goals: 39,000 without them.
+    for (final need in [true, false]) {
+      expectRule(
+        check(3500001, need: need, goals: 400000),
+        BuyRule.delaysGoal,
+        'It would delay your goals',
+      );
+    }
+    final most = check(3900000, goals: 400000);
+    expect(most.reason('', ['Goa trip']), 'It would delay Goa trip');
+    expect(most.rule, BuyRule.delaysGoal);
+    expectRule(
+      check(3900001, goals: 400000),
+      BuyRule.overSafe,
+      '₹4,000.01 more than is safe to spend',
+    );
+    expect(check(3500000, need: true, goals: 400000).rule, BuyRule.none);
   });
 
   test('2: past the category limit is Wait, dated only if it could fit', () {

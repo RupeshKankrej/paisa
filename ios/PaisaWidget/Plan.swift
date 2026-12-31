@@ -32,6 +32,13 @@ struct Plan: Decodable {
     let leftByDayPaise: [Int]
   }
 
+  struct Goal: Decodable {
+    let name: String
+    let emoji: String
+    let savedPaise: Int
+    let targetPaise: Int
+  }
+
   struct Wish: Decodable {
     let id: Int
     let name: String
@@ -48,6 +55,8 @@ struct Plan: Decodable {
   let setAsideChanges: [Change]
   let bills: [Bill]
   let trips: [Trip]
+  /// Missing from a file Phase 28 wrote.
+  let goal: Goal?
   let wish: Wish?
 
   /// Nil for a file an older app wrote.
@@ -166,6 +175,14 @@ extension Plan.Trip {
   }
 }
 
+/// Swift twin of GoalPlan in goals.dart.
+extension Plan.Goal {
+  /// From 0 to 100, rounded down, so 100 is only for a goal that is reached.
+  var percent: Int {
+    savedPaise <= 0 ? 0 : savedPaise >= targetPaise ? 100 : savedPaise * 100 / targetPaise
+  }
+}
+
 // MARK: - Timeline
 
 struct PlanEntry: TimelineEntry {
@@ -255,6 +272,7 @@ extension Plan {
           budgetPaise: 2_000_000, leftPaise: 1_250_000,
           leftByDayPaise: [2_000_000, 1_700_000, 1_500_000, 1_250_000])
       ],
+      goal: Goal(name: "New laptop", emoji: "💻", savedPaise: 5_200_000, targetPaise: 8_000_000),
       wish: Wish(id: 0, name: "Headphones", emoji: "🎧", pricePaise: 349_900, askOn: day(3)))
   }
 }

@@ -15,6 +15,7 @@ Future<void> publishWidgetSummary(String json) async {
     'PaisaSafeWidget',
     'PaisaBillsWidget',
     'PaisaTripWidget',
+    'PaisaGoalWidget',
     'PaisaWishWidget',
     'PaisaLockWidget',
   ]) {

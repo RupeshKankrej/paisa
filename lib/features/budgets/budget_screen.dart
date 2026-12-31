@@ -501,6 +501,14 @@ class _SetAsideCard extends ConsumerWidget {
             e.plan.setAside(period, ref.watch(nowProvider)) > 0)
           e,
     ].length;
+    final goals = [
+      for (final GoalFigures(:goal, :plan)
+          in ref.watch(goalsProvider) ?? const <GoalFigures>[])
+        if (goal.fromAccountId == account &&
+            !goal.isArchived &&
+            plan.setAside(period) > 0)
+          goal,
+    ].length;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: GroupedCard(
@@ -516,9 +524,10 @@ class _SetAsideCard extends ConsumerWidget {
                     [
                       if (due > 0)
                         due == 1 ? '1 bill to pay' : '$due bills to pay'
-                      else if (trips == 0)
+                      else if (trips == 0 && goals == 0)
                         'No bills left to pay',
                       if (trips > 0) trips == 1 ? '1 trip' : '$trips trips',
+                      if (goals > 0) goals == 1 ? '1 goal' : '$goals goals',
                     ].join(' · '),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),

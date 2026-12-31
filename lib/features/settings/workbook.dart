@@ -17,6 +17,7 @@ typedef WorkbookData = ({
   List<HoldingFigures> holdings,
   List<BillFigures> bills,
   List<EventFigures> events,
+  List<GoalFigures> goals,
   List<Category> categories,
   List<Account> accounts,
   Map<int, Map<int, Map<String?, int>>> budgets, // by account, then category
@@ -211,8 +212,17 @@ void _writeInvestments(Excel excel, WorkbookData data, Iterable<Trade> trades) {
 /// Apart from expenses and income, as they are neither (SPEC 5.21).
 void _writeTransfers(Sheet sheet, WorkbookData data, List<Transfer> transfers) {
   final accounts = {for (final a in data.accounts) a.id: a.name};
+  final goals = {for (final g in data.goals) g.goal.id: g.goal.name};
   _appendBold(sheet, [
-    for (final title in ['Date', 'Time', 'From', 'To', 'Amount', 'Note'])
+    for (final title in [
+      'Date',
+      'Time',
+      'From',
+      'To',
+      'Amount',
+      'Note',
+      'Goal',
+    ])
       TextCellValue(title),
   ]);
   for (final t in transfers) {
@@ -224,6 +234,7 @@ void _writeTransfers(Sheet sheet, WorkbookData data, List<Transfer> transfers) {
       TextCellValue(accounts[t.toAccount] ?? ''),
       DoubleCellValue(t.amountPaise / 100),
       TextCellValue(t.note ?? ''),
+      TextCellValue(goals[t.goalId] ?? ''),
     ]);
     _formatAmountCell(sheet, sheet.maxRows - 1, 4);
   }
@@ -351,7 +362,14 @@ void _writeAccountSummary(
     final period = Period.forMonthKey(month, data.salaryDay);
     final safe = safeToSpend(
       left: left,
-      setAside: setAsideFor(data.bills, data.events, account.id, period, now),
+      setAside: setAsideFor(
+        data.bills,
+        data.events,
+        data.goals,
+        account.id,
+        period,
+        now,
+      ),
       period: period,
       today: now,
     );

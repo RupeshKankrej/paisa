@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,10 +11,13 @@ import '../../core/money.dart';
 import '../../core/period.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/categories.dart';
+import '../../domain/models.dart';
 import '../budgets/category_edit_sheet.dart';
 import '../budgets/category_picker.dart';
+import '../goals/goal_sheet.dart';
 import '../settings/account_picker.dart';
 
 const _eventEmoji = '🧳';
@@ -180,6 +185,14 @@ class _EventSheetState extends ConsumerState<_EventSheet> with LookFields {
     if (picked != null && mounted) setState(() => _accountId = picked);
   }
 
+  Future<void> _budgetFrom(List<GoalFigures> goals) async {
+    closeEmojiKeyboard();
+    final id = (await showGoalPicker(context, goals: goals))?.id;
+    if (id == null || !mounted) return;
+    final saved = goals.firstWhere((g) => g.goal.id == id).plan.saved;
+    setState(() => _budget.text = Money.keypadText(max(0, saved)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
@@ -188,6 +201,9 @@ class _EventSheetState extends ConsumerState<_EventSheet> with LookFields {
         if (a.id == _accountId || !a.isArchived) a,
     ];
     final account = accounts.where((a) => a.id == _accountId).firstOrNull;
+    final goals = account?.kind == AccountKind.savings
+        ? goalsIn(ref.watch(goalsProvider) ?? const [], account!.id)
+        : const <GoalFigures>[];
     final range = _range;
     // Two that add by themselves cannot share a day.
     final other = range == null
@@ -280,6 +296,16 @@ class _EventSheetState extends ConsumerState<_EventSheet> with LookFields {
                       title: const Text('Paid by'),
                       trailing: value(account?.name ?? ''),
                       onTap: () => _pickAccount(accounts),
+                    ),
+                  if (goals.isNotEmpty)
+                    ListTile(
+                      title: const Text('Budget from a goal'),
+                      subtitle: Text(
+                        'Starts the budget at what it has saved.',
+                        style: caption,
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _budgetFrom(goals),
                     ),
                   SwitchListTile(
                     title: const Text('Add new expenses by itself'),

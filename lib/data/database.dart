@@ -61,6 +61,23 @@ class BalancePoints extends Table {
   IntColumn get amountPaise => integer()();
 }
 
+/// Something the user saves for, kept in a savings account (SPEC 5.33). What is
+/// saved is worked out from its transfers and never stored.
+class Goals extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  @ReferenceName('goalsKept')
+  IntColumn get accountId => integer().references(Accounts, #id)();
+  @ReferenceName('goalsPaid')
+  IntColumn get fromAccountId => integer().references(Accounts, #id)();
+  TextColumn get name => text()();
+  TextColumn get emoji => text()();
+  IntColumn get color => integer()(); // ARGB
+  IntColumn get targetPaise => integer()();
+  IntColumn get startPaise => integer()(); // saved before its first transfer
+  IntColumn get plannedPaise => integer()(); // for each period
+  BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
+}
+
 /// Money moved between two accounts, apart from transactions so that no
 /// spending or income figure can pick it up (SPEC 5.21).
 class Transfers extends Table {
@@ -76,6 +93,9 @@ class Transfers extends Table {
   // The transaction row each side was marked from, as JSON, to put it back.
   TextColumn get fromMessage => text().nullable()();
   TextColumn get toMessage => text().nullable()();
+
+  // The goal it adds to or takes from, kept in one of the two accounts.
+  IntColumn get goalId => integer().nullable().references(Goals, #id)();
 }
 
 /// A stock or mutual fund (SPEC 5.22). Its units, cost and value are worked out
@@ -211,6 +231,8 @@ extension TransferRows on Transfer {
   /// What it adds to [account], which is one of its two.
   int effectOn(int account) =>
       fromAccount == account ? -amountPaise : amountPaise;
+
+  bool touches(int account) => fromAccount == account || toAccount == account;
 }
 
 /// What marking a row as a transfer can join it to: a transfer already entered,
@@ -393,6 +415,7 @@ class IngestLog extends Table {
     Events,
     Transactions,
     BalancePoints,
+    Goals,
     Transfers,
     Holdings,
     Trades,
@@ -409,7 +432,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -434,6 +457,11 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(events);
         await m.addColumn(transactions, transactions.eventId);
         await m.addColumn(transactions, transactions.eventAuto);
+      }
+      if (from < 15) {
+        await m.createTable(goals);
+        // Older ones get this table below with every current column.
+        if (from >= 8) await m.addColumn(transfers, transfers.goalId);
       }
       if (from < 2) {
         await m.createTable(settings);
@@ -999,7 +1027,56 @@ class AppDatabase extends _$AppDatabase {
   Future<void> deleteTransfer(int id) =>
       (delete(transfers)..where((t) => t.id.equals(id))).go();
 
-  Future<void> restoreTransfer(Transfer row) => into(transfers).insert(row);
+  /// Without its goal if that was deleted meanwhile.
+  Future<void> restoreTransfer(Transfer row) => transaction(() async {
+    final known = await (select(
+      goals,
+    )..where((g) => g.id.equalsNullable(row.goalId))).getSingleOrNull();
+    await into(transfers)
+        .insert(known == null ? row.copyWith(goalId: const Value(null)) : row);
+  });
+
+  /// In the order they were added.
+  Stream<List<Goal>> watchGoals() =>
+      (select(goals)..orderBy([(g) => OrderingTerm(expression: g.id)])).watch();
+
+  /// Adds a goal, or changes [existing], and returns its id.
+  Future<int> saveGoal(GoalsCompanion row, {Goal? existing}) async {
+    if (existing == null) return into(goals).insert(row);
+    await (update(goals)..where((g) => g.id.equals(existing.id))).write(row);
+    return existing.id;
+  }
+
+  Future<void> setGoalArchived(int id, bool archived) =>
+      (update(goals)..where((g) => g.id.equals(id))).write(
+        GoalsCompanion(isArchived: Value(archived)),
+      );
+
+  /// Keeps its transfers, unmarked. Returns their ids for [restoreGoal].
+  Future<List<int>> deleteGoal(int id) => transaction(() async {
+    final marked = await (select(
+      transfers,
+    )..where((t) => t.goalId.equals(id))).get();
+    await (update(transfers)..where((t) => t.goalId.equals(id))).write(
+      const TransfersCompanion(goalId: Value(null)),
+    );
+    await (delete(goals)..where((g) => g.id.equals(id))).go();
+    return [for (final t in marked) t.id];
+  });
+
+  /// Its transfers [ids] are marked again, unless they are gone, in another goal
+  /// or between other accounts since.
+  Future<void> restoreGoal(Goal goal, List<int> ids) => transaction(() async {
+    await into(goals).insert(goal);
+    await (update(transfers)..where(
+          (t) =>
+              t.id.isIn(ids) &
+              t.goalId.isNull() &
+              (t.fromAccount.equals(goal.accountId) |
+                  t.toAccount.equals(goal.accountId)),
+        ))
+        .write(TransfersCompanion(goalId: Value(goal.id)));
+  });
 
   /// Every row now held by a transfer or a trade instead of the transactions
   /// table.
@@ -1728,7 +1805,7 @@ class AppDatabase extends _$AppDatabase {
       setSetting(_defaultAccountKey, '$id');
 
   /// Transactions, transfers, purchases and sales of investments, bills,
-  /// events and wishes.
+  /// events, wishes and goals.
   Future<int> countAccountEntries(int id) async =>
       await transactions
           .count(where: (t) => t.accountId.equals(id))
@@ -1741,7 +1818,12 @@ class AppDatabase extends _$AppDatabase {
       await trades.count(where: (t) => t.accountId.equals(id)).getSingle() +
       await bills.count(where: (b) => b.accountId.equals(id)).getSingle() +
       await events.count(where: (e) => e.accountId.equals(id)).getSingle() +
-      await wishes.count(where: (w) => w.accountId.equals(id)).getSingle();
+      await wishes.count(where: (w) => w.accountId.equals(id)).getSingle() +
+      await goals
+          .count(
+            where: (g) => g.accountId.equals(id) | g.fromAccountId.equals(id),
+          )
+          .getSingle();
 
   /// The default account cannot be archived or deleted (SPEC 5.20).
   Future<void> setAccountArchived(int id, bool archived) =>
@@ -1752,8 +1834,8 @@ class AppDatabase extends _$AppDatabase {
         );
       });
 
-  /// Only for an account with no transactions, transfers, trades, bills, events
-  /// or wishes; the foreign keys refuse others. Its salary, limits and balance
+  /// Only for an account with no transactions, transfers, trades, bills, events,
+  /// wishes or goals; the foreign keys refuse others. Its salary, limits and balance
   /// points go with it.
   Future<void> deleteAccount(int id) => transaction(() async {
     await _putAway(id);
