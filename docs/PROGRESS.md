@@ -46,7 +46,7 @@ Status: built on branch `phase-29-goals` (from `main`), not merged or pushed. SP
 7. Add the Goal widget.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-31 (`8ce0861`, schema 15), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it was not opened from here; the data was not read or copied. The upgrade and the figures are for Rupesh to check. The profiles were renewed and expire on 2027-01-07 at 15:31 IST.
+- Installed on the iPhone 15 on 2026-12-31 (`8ce0861`, schema 15), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it was not opened from here; the data was not read or copied. Rupesh opened it and confirmed the same day that the figures are right after the upgrade. Not yet confirmed on the phone: a goal, a transfer to one, and the Goal widget. The profiles were renewed and expire on 2027-01-07 at 15:31 IST.
 - After moving the old profiles aside, delete `build/ios/iphoneos` and `build/ios/Release-iphoneos` before building. Otherwise the widget and the Share Extension get the new profile without being signed again, and `codesign --verify --deep --strict` fails.
 - "Move to goal" can be used twice for one item, and a goal cannot be picked while marking a message as a transfer (backlog).
 - The simulator now also has a sample savings account, two sample goals and the Goal widget.
