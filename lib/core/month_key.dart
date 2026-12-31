@@ -16,6 +16,8 @@ abstract final class MonthKey {
     'December',
   ];
 
+  static bool isValid(String key) => _key.hasMatch(key);
+
   static String of(DateTime date) => _format(date.year, date.month);
 
   /// The key [months] after [key]; negative goes back.

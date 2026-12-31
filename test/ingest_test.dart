@@ -16,6 +16,9 @@ String line(String text, {String at = '2026-10-30T10:15:30Z'}) =>
 /// Salary and limits as they were before each had an account (schema 6).
 Future<void> rewindBudgets(AppDatabase db) async {
   for (final sql in [
+    'ALTER TABLE transactions DROP COLUMN event_id',
+    'ALTER TABLE transactions DROP COLUMN event_auto',
+    'DROP TABLE events',
     'DROP TABLE budgets',
     'DROP TABLE salary',
     'CREATE TABLE budgets (id INTEGER PRIMARY KEY AUTOINCREMENT, category_id '
@@ -27,6 +30,17 @@ Future<void> rewindBudgets(AppDatabase db) async {
     "CREATE UNIQUE INDEX salary_month ON salary (COALESCE(month, ''))",
   ]) {
     await db.customStatement(sql);
+  }
+  await rewindLog(db);
+}
+
+/// The ingest log as it was before it knew what each message said (schema 10).
+Future<void> rewindLog(AppDatabase db) async {
+  for (final column in [
+    'received_at', 'source', 'type', 'amount_paise', 'paid_on', //
+    'account_last4', 'bank', 'same_as', 'ask_about',
+  ]) {
+    await db.customStatement('ALTER TABLE ingest_log DROP COLUMN $column');
   }
 }
 

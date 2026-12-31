@@ -7,6 +7,7 @@ import '../../app/shell_widgets.dart';
 import '../../core/money.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/balances.dart';
 import '../../domain/budget.dart';
@@ -84,6 +85,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           .where((c) => !c.isArchived)
           .map((c) => resolveAmount(budgets[c.id] ?? const {}, month) ?? 0),
     );
+    final outside = expenses
+        ? outsideLimits(rows, ref.watch(eventListProvider).value ?? const [])
+        : const <int?, int>{};
     int paiseOf(Category c) => totals[c.id]?.paise ?? 0;
     final shown =
         [
@@ -221,6 +225,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   name: category.name,
                   count: totals[category.id]?.count ?? 0,
                   amount: paiseOf(category),
+                  outside: outside[category.id] ?? 0,
                   total: total,
                   limit: expenses
                       ? resolveAmount(budgets[category.id] ?? const {}, month)
@@ -342,6 +347,7 @@ class _CategoryTile extends StatelessWidget {
     required this.count,
     required this.amount,
     required this.total,
+    this.outside = 0,
     this.limit,
     this.onTap,
   });
@@ -351,6 +357,9 @@ class _CategoryTile extends StatelessWidget {
   final int count;
   final int amount;
   final int total;
+
+  /// The part of [amount] spent on trips, which the limit does not count.
+  final int outside;
   final int? limit;
   final VoidCallback? onTap;
 
@@ -379,14 +388,19 @@ class _CategoryTile extends StatelessWidget {
             ),
             if (limit != null) ...[
               LinearProgressIndicator(
-                value: spentFraction(amount, limit),
-                color: _levelColors[budgetLevel(amount, limit)],
+                value: spentFraction(amount - outside, limit),
+                color: _levelColors[budgetLevel(amount - outside, limit)],
               ),
               Text(
                 'of ${Money.format(limit)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
+            if (outside > 0)
+              Text(
+                '${Money.format(outside)} on trips',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
           ],
         ),
         // Stacked, as paise-precise amounts leave a name too little room in one line.

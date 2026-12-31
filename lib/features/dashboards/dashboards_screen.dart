@@ -11,6 +11,7 @@ import '../../core/money.dart';
 import '../../core/month_key.dart';
 import '../../core/period.dart';
 import '../../data/database.dart';
+import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/budget.dart';
 import '../../domain/categories.dart';
@@ -954,7 +955,11 @@ class _BudgetPieCard extends ConsumerWidget {
               if (!c.isArchived)
                 c.id: ?resolveAmount(budgets[c.id] ?? const {}, month),
           };
-          final pie = budgetPie(limits, spend, salary);
+          final outside = outsideLimits(
+            rows,
+            ref.watch(eventListProvider).value ?? const [],
+          );
+          final pie = budgetPie(limits, spend, salary, outside);
           final byId = {for (final c in categories) c.id: c};
           final over = pie.overSalaryBy > 0;
           final ring = pie.salaryRing;
@@ -1021,7 +1026,13 @@ class _BudgetPieCard extends ConsumerWidget {
                   ),
               ],
               for (final slice in pie.slices)
-                _LegendRow.slice(slice, byId[slice.categoryId]),
+                _LegendRow.slice(
+                  slice,
+                  byId[slice.categoryId],
+                  slice.kind == SliceKind.category
+                      ? outside[slice.categoryId] ?? 0
+                      : 0,
+                ),
               for (final c in categories)
                 if (!limits.containsKey(c.id) && (spend[c.id] ?? 0) > 0)
                   _LegendRow(
@@ -1066,7 +1077,7 @@ class _BudgetPieCard extends ConsumerWidget {
 class _LegendRow extends StatelessWidget {
   const _LegendRow(this.color, this.name, this.detail, {this.over = false});
 
-  factory _LegendRow.slice(PieSlice slice, Category? category) =>
+  factory _LegendRow.slice(PieSlice slice, Category? category, int trips) =>
       switch (slice.kind) {
         SliceKind.unallocated => _LegendRow(
           Colors.grey.withValues(alpha: 0.3),
@@ -1083,7 +1094,8 @@ class _LegendRow extends StatelessWidget {
           category?.name ?? '',
           'Limit ${Money.format(slice.size)} · '
           'Spent ${Money.format(slice.spent)} · '
-          'Remaining ${Money.format(slice.size - slice.spent)}',
+          'Remaining ${Money.format(slice.size - slice.spent)}'
+          '${trips > 0 ? ' · ${Money.format(trips)} on trips' : ''}',
           over: slice.over,
         ),
       };

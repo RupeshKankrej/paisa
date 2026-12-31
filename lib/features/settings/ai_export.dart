@@ -139,12 +139,14 @@ String aiReport(WorkbookData data, DateTime now) {
     }
   }
 
+  final trips = {for (final e in data.events) e.event.id: e.event.name};
+  final tripColumn = trips.isEmpty ? '' : ',trip';
   out
     ..writeln()
     ..writeln('## All transactions')
     ..writeln()
     ..writeln('```csv')
-    ..writeln('date,type,amount,category,account,name,note');
+    ..writeln('date,type,amount,category,account,name,note$tripColumn');
   for (final r in rows) {
     out.writeln(
       [
@@ -155,6 +157,7 @@ String aiReport(WorkbookData data, DateTime now) {
         accounts[r.accountId] ?? '',
         r.counterparty ?? '',
         r.note ?? '',
+        if (trips.isNotEmpty) trips[r.eventId] ?? '',
       ].map(csvField).join(','),
     );
   }
@@ -181,6 +184,67 @@ String aiReport(WorkbookData data, DateTime now) {
       );
     }
     out.writeln('```');
+  }
+
+  if (data.bills.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('## Bills and loans')
+      ..writeln()
+      ..writeln(
+        'Due every month. A paid one is already in the transactions above, so '
+        'do not add these to the spending.',
+      )
+      ..writeln()
+      ..writeln(
+        '| Bill | Account | Category | Amount | Due day | Instalments left '
+        '| Next due |',
+      )
+      ..writeln('| --- | --- | --- | --- | --- | --- | --- |');
+    for (final b in data.bills) {
+      final next = b.schedule.nextMonth;
+      out.writeln(
+        '| ${_cell(b.bill.name)} '
+        '| ${_cell(accounts[b.bill.accountId] ?? '')} '
+        '| ${_cell(names[b.bill.categoryId] ?? 'none')} '
+        '| ${b.bill.amountVaries ? 'about ' : ''}'
+        '${_rupees(b.bill.amountPaise)} '
+        '| ${b.bill.dueDay} '
+        '| ${b.schedule.instalmentsLeft ?? 'not a loan'} '
+        '| ${b.bill.isArchived
+            ? 'archived'
+            : next == null
+            ? 'finished'
+            : _date(b.schedule.dueIn(next))} |',
+      );
+    }
+  }
+
+  if (data.events.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('## Trips and events')
+      ..writeln()
+      ..writeln(
+        'Each has its own budget. What was spent, less refunds, is already in '
+        'the transactions above, under the "trip" column. Where limits do not '
+        'count it, take it off a category before comparing with its limit.',
+      )
+      ..writeln()
+      ..writeln(
+        '| Trip or event | Paid by | First day | Last day | Budget | Spent '
+        '| Counts in limits |',
+      )
+      ..writeln('| --- | --- | --- | --- | --- | --- | --- |');
+    for (final e in data.events) {
+      out.writeln(
+        '| ${_cell(e.event.name)} '
+        '| ${_cell(accounts[e.event.accountId] ?? '')} '
+        '| ${_date(e.plan.start)} | ${_date(e.plan.end)} '
+        '| ${_rupees(e.event.budgetPaise)} | ${_rupees(e.plan.spent)} '
+        '| ${e.event.outsideLimits ? 'no' : 'yes'} |',
+      );
+    }
   }
 
   if (data.holdings.isNotEmpty) {

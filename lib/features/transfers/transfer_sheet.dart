@@ -12,6 +12,7 @@ import '../../core/period.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/providers.dart';
+import '../expenses/entries.dart';
 import '../budgets/category_picker.dart';
 import '../settings/account_picker.dart';
 
@@ -67,10 +68,7 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
   late var _to = widget.to;
   // Holds the time of day too: kept on edit, and "now" for a new one.
   late var _date = widget.existing?.occurredAt ?? DateTime.now();
-  late final _messages = [
-    ?widget.existing?.fromRow?.rawText,
-    ?widget.existing?.toRow?.rawText,
-  ];
+  late final _messages = [?widget.existing?.fromRow, ?widget.existing?.toRow];
   late final _marked =
       widget.existing?.fromMessage != null ||
       widget.existing?.toMessage != null;
@@ -216,7 +214,7 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
             if (_messages.isNotEmpty)
               ActionChip(
                 avatar: const Icon(Icons.sms_outlined, size: 18),
-                label: const Text('from SMS'),
+                label: Text(_messages.first.messageLabel),
                 onPressed: () => setState(() => _showMessages = !_showMessages),
               ),
             if (_marked)
@@ -229,7 +227,7 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
         ),
         if (_showMessages)
           SelectableText(
-            _messages.join('\n\n'),
+            _messages.map((m) => m.messageText).join('\n\n'),
             style: Theme.of(context).textTheme.bodySmall,
           ),
         TextField(

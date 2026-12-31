@@ -96,7 +96,7 @@ struct Provider: TimelineProvider {
 
 // MARK: - Views
 
-private let accent = Color(red: 0.16, green: 0.83, blue: 0.70)
+let accent = Color(red: 0.16, green: 0.83, blue: 0.70)
 private let tileRadius: CGFloat = 22
 
 struct Tile<Content: View>: View {
@@ -374,13 +374,19 @@ struct Card<Content: View>: View {
           .font(.caption).foregroundStyle(.secondary).padding()
       }
     }
-    .environment(\.colorScheme, .dark)
-    .containerBackground(for: .widget) {
-      LinearGradient(
-        colors: [Color(red: 0.13, green: 0.16, blue: 0.18), Color(red: 0.06, green: 0.08, blue: 0.09)],
-        startPoint: .top, endPoint: .bottom)
-    }
-    .widgetURL(URL(string: "paisa://expenses"))
+    .darkCard(link: "paisa://expenses")
+  }
+}
+
+extension View {
+  func darkCard(link: String) -> some View {
+    environment(\.colorScheme, .dark)
+      .containerBackground(for: .widget) {
+        LinearGradient(
+          colors: [Color(red: 0.13, green: 0.16, blue: 0.18), Color(red: 0.06, green: 0.08, blue: 0.09)],
+          startPoint: .top, endPoint: .bottom)
+      }
+      .widgetURL(URL(string: link))
   }
 }
 
@@ -469,5 +475,10 @@ struct PaisaWidgets: WidgetBundle {
     PaisaLeftWidget()
     PaisaCategoriesWidget()
     PaisaExpensesWidget()
+    PaisaSafeWidget()
+    PaisaBillsWidget()
+    PaisaTripWidget()
+    PaisaWishWidget()
+    PaisaLockWidget()
   }
 }

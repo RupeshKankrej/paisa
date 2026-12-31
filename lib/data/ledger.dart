@@ -1,5 +1,10 @@
+import 'package:drift/drift.dart' show OrderingTerm;
+
 import '../core/period.dart';
 import '../domain/balances.dart';
+import '../domain/bills.dart';
+import '../domain/budget.dart';
+import '../domain/events.dart';
 import '../domain/fund_prices.dart';
 import '../domain/holdings.dart';
 import '../domain/models.dart';
@@ -107,6 +112,157 @@ extension HoldingsOf on AppDatabase {
   }
 }
 
+/// A bill with its payments and what is still to pay (SPEC 5.29).
+class BillFigures {
+  /// The list may hold other bills' too.
+  BillFigures(this.bill, Iterable<BillPayment> payments)
+    : payments = [...payments.where((p) => p.billId == bill.id)];
+
+  final Bill bill;
+  final List<BillPayment> payments;
+
+  late final schedule = BillSchedule(
+    dueDay: bill.dueDay,
+    startsOn: bill.startsOn,
+    instalments: bill.instalments,
+    settled: {for (final p in payments) p.dueMonth: p.transactionId != null},
+    isArchived: bill.isArchived,
+  );
+
+  bool get wasPaid => payments.any((p) => p.transactionId != null);
+}
+
+extension BillsOf on AppDatabase {
+  /// Plain reads: this also runs inside the transaction that adds a message.
+  Future<List<BillFigures>> billFigures() async {
+    final payments = await select(billPayments).get();
+    return [
+      for (final b in await (select(
+        bills,
+      )..orderBy([(b) => OrderingTerm(expression: b.id)])).get())
+        BillFigures(b, payments),
+    ];
+  }
+}
+
+/// A trip or event with its transactions, from any account (SPEC 5.30).
+class EventFigures {
+  /// The list may hold other rows too.
+  EventFigures(this.event, Iterable<TransactionRow> rows)
+    : rows = [...rows.where((r) => r.eventId == event.id)];
+
+  final Event event;
+  final List<TransactionRow> rows;
+
+  late final plan = EventPlan(
+    budget: event.budgetPaise,
+    startsOn: event.startsOn,
+    endsOn: event.endsOn,
+    moves: [
+      for (final r in rows)
+        (
+          at: r.occurredAt,
+          paise: r.amountPaise,
+          refund: r.type == TransactionType.credit,
+        ),
+    ],
+  );
+}
+
+extension EventsOf on AppDatabase {
+  Future<List<EventFigures>> eventFigures() async {
+    final rows = await (select(
+      transactions,
+    )..where((t) => t.eventId.isNotNull())).get();
+    return [for (final e in await watchEvents().first) EventFigures(e, rows)];
+  }
+}
+
+/// Spending per category on events kept out of the monthly limits.
+Map<int?, int> outsideLimits(
+  Iterable<TransactionRow> rows,
+  Iterable<Event> events,
+) {
+  final outside = {
+    for (final e in events)
+      if (e.outsideLimits) e.id,
+  };
+  return spendByCategory([
+    for (final r in rows)
+      if (r.type == TransactionType.debit && outside.contains(r.eventId))
+        (r.categoryId, r.amountPaise),
+  ]);
+}
+
+/// What [account]'s bills and events set aside until [period] ends, or null
+/// when nothing is planned: no bill that is not archived and no event that has
+/// not ended.
+int? setAsideFor(
+  Iterable<BillFigures> bills,
+  Iterable<EventFigures> events,
+  int? account,
+  Period period,
+  DateTime today,
+) {
+  final parts = [
+    for (final b in bills)
+      if (b.bill.accountId == account && !b.bill.isArchived)
+        b.schedule.unpaidBefore(period.end).length * b.bill.amountPaise,
+    for (final e in events)
+      if (e.event.accountId == account &&
+          e.plan.phase(today) != EventPhase.ended)
+        e.plan.setAside(period, today),
+  ];
+  return parts.isEmpty ? null : sumPaise(parts);
+}
+
+/// One month of a bill on the Plan page. [payment] settles it, by [row] unless
+/// it was skipped.
+typedef PlanLine = ({
+  BillFigures figures,
+  String month,
+  DateTime due,
+  BillPayment? payment,
+  TransactionRow? row,
+});
+
+/// Everything still to pay before [period] ends, and what was settled for it or
+/// paid in it, by due day.
+List<PlanLine> planLines(
+  Iterable<BillFigures> bills,
+  Period period,
+  Map<int, TransactionRow> rows,
+) {
+  bool inside(DateTime at) =>
+      !at.isBefore(period.start) && at.isBefore(period.end);
+  return [
+    for (final b in bills) ...[
+      for (final month in b.schedule.unpaidBefore(period.end))
+        (
+          figures: b,
+          month: month,
+          due: b.schedule.dueIn(month),
+          payment: null,
+          row: null,
+        ),
+      for (final p in b.payments)
+        if (rows[p.transactionId] case final row
+            when inside(b.schedule.dueIn(p.dueMonth)) ||
+                row != null && inside(row.occurredAt))
+          (
+            figures: b,
+            month: p.dueMonth,
+            due: b.schedule.dueIn(p.dueMonth),
+            payment: p,
+            row: row,
+          ),
+    ],
+  ]..sort((a, b) {
+    final byDue = a.due.compareTo(b.due);
+    return byDue != 0 ? byDue : a.figures.bill.id - b.figures.bill.id;
+  });
+}
+
 HoldingsSum sumOf(Iterable<HoldingFigures> holdings) => HoldingsSum([
   for (final h in holdings)
     (
@@ -194,6 +350,6 @@ class Ledger {
         !text.toLowerCase().contains('bal')) {
       return null;
     }
-    return parseMessage(normaliseMessage(text), bank)?.balancePaise;
+    return parseMessage(text, bank)?.balancePaise;
   }
 }

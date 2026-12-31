@@ -13,7 +13,6 @@
 - Keep the month-wise amount axis visible while scrolling back; it sits at the newest end and scrolls away.
 - Widget tap opens Expenses on whichever month is picked in the app, which may differ from the month the widget shows.
 - Update SPEC 3.3 and 2.4: `home_widget` reloads the widget but cannot write `widget_summary.json`; our own channel does.
-- Lock-screen widget (`accessoryRectangular`, SPEC 6 nice-to-have).
 - Filter chips from SPEC 5.12 that have no behaviour yet: search, Monthly, sort. Add each with its feature.
 - Update SPEC 5.12 or the reference: the radii table says icon tiles 999, the screenshots show rounded squares.
 - Reconcile SPEC 5.12 "the budget pie becomes the Summary donut" with reference 03: the donut shows spend share, so slices match the % pills, and the 5.8 budget pie stays on Analytics, below the calendar (Phase 10).
@@ -42,7 +41,6 @@
 - iOS 26 interactive snippet for quick add (SPEC 5.19): category chips and Save in one card. Phase 13 uses the step-by-step prompts.
 - A bank choice on an account. Accounts made in the app name no bank, so two of them cannot share the same last 4 digits even at different banks. Needed once a second bank has a parser.
 - Restore: refuse a backup whose default account setting names no account. Paisa cannot write one.
-- Read the messages in Unparsed again after a new template is added. They are not re-read today, so the UPI credit of 2026-10-31 on the iPhone stays there and has to be added by hand.
 - A time of day on the add sheet. A row gets the time it is typed in, so a morning purchase entered after Set balance at noon lowers a balance that already had it; Set balance again corrects it.
 - Transfers in the CSV, if a format with a transfer type is ever wanted.
 - The widget for a default savings account shows spending only, not its balance.
@@ -53,3 +51,29 @@
 - A full name for a holding on its own page when the title cuts it.
 - Automatic stock prices, if a source turns up that is official, free, needs no account and allows it. NSE and BSE do not (SPEC 5.23, checked 2026-12-29).
 - The ISIN in the fund search. Two funds in AMFI's list can have the same name, plan and option, and differ only in code and price.
+- Remove a message from Unparsed. Emails that are not payments, such as a statement notice, stay there.
+- Ask also about a new message whose payment was already typed in by hand. Only messages read again from Unparsed are checked today.
+- Undo for the answer to a possible duplicate.
+- Two equal payments whose messages have the same text and no reference number are taken for one message sent twice. No format of today is without both a reference and a balance; mind it in Phase 20.
+- Android home-screen widget and quick add (left out of Phase 21).
+- Bank emails read on Android itself, for a person who has no iPhone (SPEC 5.26). Matters once a friend with only Android joins.
+- What friends need to join: sign-in emails, a way to install, a privacy note (SPEC 5.28).
+- Check: with the phone in light and Paisa set to Dark, the add sheet opened by a widget link at launch can get the light background under white text. `showTransactionSheet` reads its colour once, before the saved appearance has loaded. Seen in a render on 2026-12-31, not on the iPhone.
+- Bills of an account that is changed from salary to savings are kept but no page lists them until it is changed back.
+- One payment that covers two months of a bill, or two bills (Phase 25 links one month to one transaction).
+- Bills that are not monthly: weekly, quarterly, yearly (SPEC 5.29).
+- Offer a bill when the same payee is paid about the same amount three months in a row (SPEC 5.29).
+- Loan interest, and debts taken off the combined total (SPEC 5.29).
+- Another currency on a trip abroad (SPEC 5.30).
+- The price read from a shared product, where the text has one (SPEC 5.31).
+- A goal without a savings account (SPEC 5.33).
+- Ending the month review with a figure over the whole year (SPEC 5.35).
+- Trips and events when there is no salary account at all: Settings then has no Plan page to open (Phase 26).
+- A search in "Add earlier expenses", which lists every transaction that is in no trip, newest first.
+- Tap a day on a trip's charts to see its exact amount, as on Analytics.
+- Something bought while a trip runs comes out of that trip's money, but the buying check counts it against safe to spend and the category limit, so it is too strict then (Phase 27).
+- Keep a shared product's link beside its name, to open the shop again from the waiting list (SPEC 5.31 keeps only the first line).
+- Untick a bill on the widget. Until Paisa is opened a wrong tick can only be undone afterwards, by deleting its expense.
+- The four older widgets do not know a bill ticked on Coming up until Paisa is opened, so "Left" and "Spent" lag behind it (Phase 28 leaves them as they are).
+- A tap on Coming up or Trip opens Budget, not the Plan page or the trip itself, which have no link of their own.
+- The message after Remind me or Skip it covers half of Budget's + button for five seconds, as Budget has no messenger of its own.

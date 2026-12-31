@@ -8,12 +8,15 @@ import '../../domain/balances.dart';
 import '../../domain/budget.dart';
 import '../../domain/holdings.dart';
 import '../../domain/models.dart';
+import '../../domain/safe_to_spend.dart';
 
 /// What a workbook is made from; every list is the whole table.
 typedef WorkbookData = ({
   List<TransactionRow> rows,
   List<Transfer> transfers,
   List<HoldingFigures> holdings,
+  List<BillFigures> bills,
+  List<EventFigures> events,
   List<Category> categories,
   List<Account> accounts,
   Map<int, Map<int, Map<String?, int>>> budgets, // by account, then category
@@ -39,14 +42,14 @@ String workbookFileName(String month, int? salaryDay) {
 /// The Expenses, Income and Summary sheets of SPEC 5.10 for one period, and
 /// Transfers when it has any. Investments has what is held now, whatever the
 /// period, then the period's purchases and sales.
-List<int> monthWorkbook(WorkbookData data, String month) {
+List<int> monthWorkbook(WorkbookData data, String month, {DateTime? now}) {
   final excel = Excel.createExcel();
   final rows = _rowsIn(data, month);
   final first = excel.getDefaultSheet()!;
   excel.rename(first, 'Expenses');
   _writeRows(excel['Expenses'], data, rows, TransactionType.debit);
   _writeRows(excel['Income'], data, rows, TransactionType.credit);
-  _writeSummary(excel['Summary'], data, month, rows);
+  _writeSummary(excel['Summary'], data, month, rows, now ?? DateTime.now());
   final transfers = _transfersIn(data, month);
   if (transfers.isNotEmpty) {
     _writeTransfers(excel['Transfers'], data, transfers);
@@ -57,7 +60,7 @@ List<int> monthWorkbook(WorkbookData data, String month) {
 
 /// One sheet per period with data, oldest first, stacking the same three parts,
 /// then Investments with every purchase and sale.
-List<int> allMonthsWorkbook(WorkbookData data) {
+List<int> allMonthsWorkbook(WorkbookData data, {DateTime? now}) {
   final excel = Excel.createExcel();
   final first = excel.getDefaultSheet()!;
   final months = {
@@ -91,7 +94,7 @@ List<int> allMonthsWorkbook(WorkbookData data) {
       _writeTransfers(sheet, data, transfers);
       sheet.appendRow([TextCellValue('')]);
     }
-    _writeSummary(sheet, data, month, rows);
+    _writeSummary(sheet, data, month, rows, now ?? DateTime.now());
   }
   _writeInvestments(excel, data, _trades(data));
   return excel.encode()!;
@@ -236,6 +239,7 @@ void _writeRows(
 ) {
   final names = {for (final c in data.categories) c.id: c.name};
   final accounts = {for (final a in data.accounts) a.id: a.name};
+  final events = {for (final e in data.events) e.event.id: e.event.name};
   final picked = rows.where((r) => r.type == type).toList();
   _appendBold(sheet, [
     TextCellValue('Date'),
@@ -247,6 +251,7 @@ void _writeRows(
     TextCellValue('Note'),
     TextCellValue('Ref no'),
     TextCellValue('Account'),
+    TextCellValue('Trip'),
   ]);
   for (final r in picked) {
     final at = r.occurredAt;
@@ -260,10 +265,12 @@ void _writeRows(
         TransactionSource.sms => 'SMS',
         TransactionSource.manual => 'Manual',
         TransactionSource.share => 'Share',
+        TransactionSource.email => 'Email',
       }),
       TextCellValue(r.note ?? ''),
       TextCellValue(r.refNo ?? ''),
       TextCellValue(accounts[r.accountId] ?? ''),
+      TextCellValue(events[r.eventId] ?? ''),
     ]);
     _formatAmountCell(sheet, sheet.maxRows - 1, 4);
   }
@@ -284,6 +291,7 @@ void _writeSummary(
   WorkbookData data,
   String month,
   List<TransactionRow> rows,
+  DateTime now,
 ) {
   final used = {
     for (final r in rows) r.accountId,
@@ -299,7 +307,7 @@ void _writeSummary(
       if (i > 0) sheet.appendRow([TextCellValue('')]);
       _appendBold(sheet, [TextCellValue(a.name)]);
     }
-    _writeAccountSummary(sheet, data, month, a, rowsOf(rows, a.id));
+    _writeAccountSummary(sheet, data, month, a, rowsOf(rows, a.id), now);
   }
 }
 
@@ -310,9 +318,11 @@ void _writeAccountSummary(
   String month,
   Account account,
   List<TransactionRow> rows,
+  DateTime now,
 ) {
   final spend = spendOf(rows);
   final spent = sumPaise(spend.values);
+  final outside = outsideLimits(rows, data.events.map((e) => e.event));
   final budgets = data.budgets[account.id] ?? const {};
   final salary = resolveAmount(salaryOf(account, data.salaries), month);
 
@@ -335,7 +345,20 @@ void _writeAccountSummary(
   if (trades.into > 0) amountRow('From investments', trades.into);
   if (hasSalary) {
     final moved = addMoved(transfers, trades);
-    amountRow('Remaining', leftThisMonth(salary, spent, moved));
+    final left = leftThisMonth(salary, spent, moved);
+    amountRow('Remaining', left);
+    // Only the month it is now has something to set aside (SPEC 5.29).
+    final period = Period.forMonthKey(month, data.salaryDay);
+    final safe = safeToSpend(
+      left: left,
+      setAside: setAsideFor(data.bills, data.events, account.id, period, now),
+      period: period,
+      today: now,
+    );
+    if (safe != null) {
+      amountRow('Set aside', safe.setAside);
+      amountRow('Safe to spend', safe.safe);
+    }
   }
   sheet.appendRow([TextCellValue('')]);
   _appendBold(sheet, [
@@ -344,15 +367,24 @@ void _writeAccountSummary(
     TextCellValue('Spent'),
     TextCellValue('Remaining'),
     TextCellValue('% used'),
+    if (outside.isNotEmpty) TextCellValue('On trips'),
   ]);
 
-  void categoryRow(String name, int? limit, int spent) {
+  // What was spent on trips is in Spent, but the limit does not count it.
+  void categoryRow(String name, int? limit, int spent, int trips) {
     sheet.appendRow([
       TextCellValue(name),
       if (limit == null) null else DoubleCellValue(limit / 100),
       DoubleCellValue(spent / 100),
-      if (limit == null) null else DoubleCellValue((limit - spent) / 100),
-      if (limit != null && limit > 0) DoubleCellValue(spent / limit),
+      if (limit == null)
+        null
+      else
+        DoubleCellValue((limit - spent + trips) / 100),
+      if (limit != null && limit > 0)
+        DoubleCellValue((spent - trips) / limit)
+      else if (trips > 0)
+        null,
+      if (trips > 0) DoubleCellValue(trips / 100),
     ]);
     final row = sheet.maxRows - 1;
     if (limit != null) {
@@ -361,15 +393,18 @@ void _writeAccountSummary(
       if (limit > 0) _formatPercentCell(sheet, row, 4);
     }
     _formatAmountCell(sheet, row, 2);
+    if (trips > 0) _formatAmountCell(sheet, row, 5);
   }
 
-  if ((spend[null] ?? 0) > 0) categoryRow('Uncategorised', null, spend[null]!);
+  if (spend[null] case final paise? when paise > 0) {
+    categoryRow('Uncategorised', null, paise, outside[null] ?? 0);
+  }
   for (final c in data.categories) {
     final spentHere = spend[c.id];
     final listed = c.type == CategoryType.expense && !c.isArchived;
     if (!listed && spentHere == null) continue;
     final limit = resolveAmount(budgets[c.id] ?? const {}, month);
-    categoryRow(c.name, limit, spentHere ?? 0);
+    categoryRow(c.name, limit, spentHere ?? 0, outside[c.id] ?? 0);
   }
 }
 

@@ -591,6 +591,7 @@ void main() {
       amountPaise: paise,
       occurredAt: DateTime(2026, 10, 30),
       source: TransactionSource.manual,
+      eventAuto: false,
       createdAt: DateTime(2026, 10, 30),
       updatedAt: DateTime(2026, 10, 30),
     );

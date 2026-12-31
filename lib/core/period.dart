@@ -25,8 +25,8 @@ class Period {
     }
     return Period._(
       key,
-      _startIn(MonthKey.shift(key, -1), salaryDay),
-      _startIn(key, salaryDay),
+      dayIn(MonthKey.shift(key, -1), salaryDay),
+      dayIn(key, salaryDay),
     );
   }
 
@@ -36,7 +36,7 @@ class Period {
       return forMonthKey(key, salaryDay);
     }
     // Labelled by the month it ends in, so from the salary day on it is the next.
-    final startedHere = !date.isBefore(_startIn(key, salaryDay));
+    final startedHere = !date.isBefore(dayIn(key, salaryDay));
     return forMonthKey(startedHere ? MonthKey.shift(key, 1) : key, salaryDay);
   }
 
@@ -50,10 +50,10 @@ class Period {
   static String shortDate(DateTime date) =>
       '${date.day} ${MonthKey.label(MonthKey.of(date)).substring(0, 3)}';
 
-  /// The salary day in that month, or its last day if the month is shorter.
-  static DateTime _startIn(String key, int salaryDay) {
+  /// That day in the month, or its last day if the month is shorter.
+  static DateTime dayIn(String key, int day) {
     final first = MonthKey.start(key);
     final length = DateTime(first.year, first.month + 1, 0).day;
-    return DateTime(first.year, first.month, min(salaryDay, length));
+    return DateTime(first.year, first.month, min(day, length));
   }
 }

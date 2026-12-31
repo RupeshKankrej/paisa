@@ -14,7 +14,9 @@ import '../../data/database.dart';
 import '../../data/providers.dart';
 import '../../domain/categories.dart';
 import '../../domain/models.dart';
+import 'entries.dart';
 import '../budgets/category_picker.dart';
+import '../events/event_sheet.dart';
 import '../investments/holding_entry_sheet.dart';
 import '../settings/account_picker.dart';
 import '../transfers/transfer_sheet.dart';
@@ -28,6 +30,13 @@ typedef SavedTransaction = ({
   int? accountId,
 });
 
+/// The month of a bill that a new expense pays (SPEC 5.29).
+typedef BillToPay = ({Bill bill, String month});
+
+/// Something from the buying check that a new expense buys (SPEC 5.31): [row]
+/// has all of it, and changes [existing] if it was on the waiting list.
+typedef WishToBuy = ({Wish? existing, WishesCompanion row});
+
 /// Add when [existing] is null, otherwise edit (SPEC 5.3, 5.4). Returns what
 /// was saved, or null if dismissed.
 Future<SavedTransaction?> showTransactionSheet(
@@ -37,6 +46,8 @@ Future<SavedTransaction?> showTransactionSheet(
   TransactionType? startType,
   int? startCategory,
   int? startAccount,
+  BillToPay? pays,
+  WishToBuy? buys,
 }) => showAppSheet<SavedTransaction>(
   context,
   useSafeArea: true,
@@ -47,12 +58,15 @@ Future<SavedTransaction?> showTransactionSheet(
     startType,
     startCategory,
     startAccount,
+    pays,
+    buys,
   ),
 );
 
 /// Opens the sheet unless one is already up, then shows the saved row, which may
-/// be in another month or filtered out. [onDelete] adds a delete button.
-Future<void> openTransactionSheet(
+/// be in another month or filtered out. [onDelete] adds a delete button. Returns
+/// whether anything was saved.
+Future<bool> openTransactionSheet(
   BuildContext context,
   WidgetRef ref, [
   TransactionRow? row,
@@ -60,9 +74,11 @@ Future<void> openTransactionSheet(
   TransactionType? startType,
   int? startCategory,
   int? startAccount,
+  BillToPay? pays,
+  WishToBuy? buys,
 ]) async {
   final open = ref.read(transactionSheetOpenProvider.notifier);
-  if (open.state) return;
+  if (open.state) return false;
   open.state = true;
   final saved = await showTransactionSheet(
     context,
@@ -71,8 +87,10 @@ Future<void> openTransactionSheet(
     startType: startType,
     startCategory: startCategory,
     startAccount: startAccount,
+    pays: pays,
+    buys: buys,
   ).whenComplete(() => open.state = false);
-  if (saved == null || !context.mounted) return;
+  if (saved == null || !context.mounted) return saved != null;
   ref.read(pickedMonthProvider.notifier).state = Period.containing(
     saved.occurredAt,
     ref.read(salaryDayProvider).value,
@@ -90,6 +108,7 @@ Future<void> openTransactionSheet(
   if (account != null && account != ref.read(currentAccountProvider)?.id) {
     await ref.read(databaseProvider).setCurrentAccount(account);
   }
+  return true;
 }
 
 class _TransactionSheet extends ConsumerStatefulWidget {
@@ -99,6 +118,8 @@ class _TransactionSheet extends ConsumerStatefulWidget {
     this.startType,
     this.startCategory,
     this.startAccount,
+    this.pays,
+    this.buys,
   );
 
   final TransactionRow? existing;
@@ -106,6 +127,8 @@ class _TransactionSheet extends ConsumerStatefulWidget {
   final TransactionType? startType;
   final int? startCategory;
   final int? startAccount;
+  final BillToPay? pays;
+  final WishToBuy? buys;
 
   @override
   ConsumerState<_TransactionSheet> createState() => _TransactionSheetState();
@@ -141,6 +164,8 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   late int? _categoryId;
   // Null until one is picked, which means the current one for a new row.
   late int? _accountId;
+  // Null until the user picks one, or none.
+  EventChoice? _pickedEvent;
   // Shown first in the strip. Not moved by a tap on the strip, so rows don't jump.
   late int? _stripFirst;
   // Holds the time of day too: kept on edit, and "now" for a new row.
@@ -149,8 +174,10 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   String? _error;
 
   // An SMS row can stay uncategorised; SPEC 5.3 requires a category for manual.
-  bool get _categoryRequired =>
-      widget.existing?.source != TransactionSource.sms;
+  bool get _categoryRequired => !const [
+    TransactionSource.sms,
+    TransactionSource.email,
+  ].contains(widget.existing?.source);
 
   @override
   void initState() {
@@ -160,14 +187,28 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
 
   void _load() {
     final existing = widget.existing;
-    _amount = existing == null ? '' : Money.keypadText(existing.amountPaise);
-    _title.text = existing?.counterparty ?? '';
+    final bill = widget.pays?.bill;
+    final wish = widget.buys?.row;
+    final paise =
+        existing?.amountPaise ?? bill?.amountPaise ?? wish?.pricePaise.value;
+    _amount = paise == null ? '' : Money.keypadText(paise);
+    _title.text =
+        existing?.counterparty ?? bill?.name ?? wish?.name.value ?? '';
     _note.text = existing?.note ?? '';
     _editing = _shown = null;
     _morph.value = 0;
     _type = existing?.type ?? widget.startType ?? TransactionType.debit;
-    _categoryId = _stripFirst = existing?.categoryId ?? widget.startCategory;
-    _accountId = existing?.accountId ?? widget.startAccount;
+    _categoryId = _stripFirst =
+        existing?.categoryId ??
+        widget.startCategory ??
+        bill?.categoryId ??
+        wish?.categoryId.value;
+    _accountId =
+        existing?.accountId ??
+        widget.startAccount ??
+        bill?.accountId ??
+        wish?.accountId.value;
+    _pickedEvent = null;
     _date = existing?.occurredAt ?? DateTime.now();
     _error = null;
   }
@@ -287,6 +328,31 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     if (picked != null && mounted) setState(() => _accountId = picked);
   }
 
+  /// The trip this is saved in. A new expense joins the one on its day by
+  /// itself, unless it pays a bill; income is only ever put in one by hand.
+  ({int? id, bool auto}) _event(List<Event> events) {
+    if (_pickedEvent case final picked?) return (id: picked.id, auto: false);
+    final debit = _type == TransactionType.debit;
+    if (widget.existing case final existing?) {
+      return existing.eventAuto && !debit
+          ? (id: null, auto: false)
+          : (id: existing.eventId, auto: existing.eventAuto);
+    }
+    final id = debit && widget.pays == null
+        ? autoEventIn(events, _date, _date)?.id
+        : null;
+    return (id: id, auto: id != null);
+  }
+
+  Future<void> _pickEvent(List<Event> events, int? selected) async {
+    final picked = await showEventPicker(
+      context,
+      events: events,
+      selected: selected,
+    );
+    if (picked != null && mounted) setState(() => _pickedEvent = picked);
+  }
+
   void _delete() {
     Navigator.of(context).pop();
     widget.onDelete!();
@@ -351,6 +417,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
     }
     final db = ref.read(databaseProvider);
     final accountId = _accountId ?? ref.read(currentAccountProvider)?.id;
+    final event = _event(ref.read(eventListProvider).value ?? const []);
     final row = TransactionsCompanion(
       type: Value(_type),
       amountPaise: Value(paise),
@@ -361,12 +428,31 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
       categoryId: Value(_categoryId),
       note: Value(_note.text.trim().isEmpty ? null : _note.text.trim()),
       accountId: Value.absentIfNull(accountId),
+      eventId: Value(event.id),
+      eventAuto: Value(event.auto),
     );
     final existing = widget.existing;
     if (existing == null) {
-      await db.addTransaction(
-        row.copyWith(source: const Value(TransactionSource.manual)),
-      );
+      await db.transaction(() async {
+        final id = await db.addTransaction(
+          row.copyWith(source: const Value(TransactionSource.manual)),
+        );
+        final pays = widget.pays;
+        if (pays != null && _type == TransactionType.debit) {
+          await db.linkPayment(pays.bill.id, pays.month, id, byUser: true);
+        }
+        final buys = widget.buys;
+        if (buys != null && _type == TransactionType.debit) {
+          await db.saveWish(
+            buys.row.copyWith(
+              state: const Value(WishState.bought),
+              askOn: const Value(null),
+              decidedAt: Value(DateTime.now()),
+            ),
+            existing: buys.existing,
+          );
+        }
+      });
     } else {
       await db.updateTransaction(existing.id, row);
     }
@@ -383,9 +469,7 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    final rawText = existing?.source == TransactionSource.sms
-        ? existing?.rawText
-        : null;
+    final rawText = existing?.messageText;
     final last4 = existing?.accountLast4;
     final accountId = _accountId ?? ref.watch(currentAccountProvider)?.id;
     final accounts = [
@@ -399,6 +483,12 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         canMark &&
         accounts.any((a) => a.id != existing!.accountId && !a.isArchived);
     final date = Period.shortDate(_date);
+    final events = ref.watch(eventListProvider).value ?? const <Event>[];
+    final eventId = _event(events).id;
+    final event = events.where((e) => e.id == eventId).firstOrNull;
+    final today = ref.watch(nowProvider);
+    final showEvent =
+        event != null || events.any((e) => e.runsOn(_date) || e.runsOn(today));
     final hero = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -446,8 +536,23 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
               if (rawText != null)
                 ActionChip(
                   avatar: const Icon(Icons.sms_outlined, size: 18),
-                  label: const Text('from SMS'),
+                  label: Text(existing!.messageLabel),
                   onPressed: () => setState(() => _showRawText = !_showRawText),
+                ),
+              if (showEvent)
+                ActionChip(
+                  avatar: event == null
+                      ? const Icon(Icons.luggage_outlined, size: 18)
+                      : Text(event.emoji, semanticsLabel: ''),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: Text(
+                      event?.name ?? 'No trip',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  onPressed: () => _pickEvent(events, eventId),
                 ),
             ]),
             _withRecents(_Field.note, t(_Field.note), [

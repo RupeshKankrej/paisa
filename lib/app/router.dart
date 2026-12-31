@@ -37,7 +37,17 @@ final router = GoRouter(
           ],
         ),
         _tab('/categories', const CategoriesScreen()),
-        _tab('/budget', const BudgetScreen()),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/budget',
+              builder: (context, state) => BudgetScreen(
+                buyRequest: state.uri.queryParameters['buy'],
+                buyWish: int.tryParse(state.uri.queryParameters['id'] ?? ''),
+              ),
+            ),
+          ],
+        ),
         _tab('/dashboards', const DashboardsScreen()),
         _tab('/accounts', const AccountsScreen()),
       ],
@@ -49,18 +59,22 @@ final router = GoRouter(
   ],
 );
 
-/// Where a widget tap goes (SPEC 6). Each add link gets a new value, so a second
-/// tap opens the sheet again.
+/// Where a widget tap goes (SPEC 6), and the buying check from its shortcut or a
+/// reminder (SPEC 5.31). Each link that opens a sheet gets a new value, so a
+/// second tap opens it again.
 String? widgetLink(Uri uri) {
   if (uri.scheme != 'paisa') return null;
+  String sheet(String path, String request) => Uri(
+    path: path,
+    queryParameters: {
+      ...uri.queryParameters,
+      request: '${DateTime.now().microsecondsSinceEpoch}',
+    },
+  ).toString();
   return switch (uri.host) {
-    'add' => Uri(
-      path: '/expenses',
-      queryParameters: {
-        ...uri.queryParameters,
-        'add': '${DateTime.now().microsecondsSinceEpoch}',
-      },
-    ).toString(),
+    'add' => sheet('/expenses', 'add'),
+    'buy' => sheet('/budget', 'buy'),
+    'budget' => '/budget',
     'dashboards' => '/dashboards',
     _ => '/expenses',
   };

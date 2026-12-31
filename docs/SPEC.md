@@ -4,7 +4,7 @@ Oct 30, 2026 · @Rupesh
 
 ## 1. Overview
 
-A personal expense tracker for iPhone (Android later) that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend in v1. It goes online for one thing only, and only once turned on: mutual fund prices (5.23).
+A personal expense tracker for iPhone (Android later) that turns bank SMS alerts into categorised expenses, tracks spend against a monthly salary and per-category budgets, and shows daily, monthly and date-range dashboards. Offline-first, single user, no backend in v1; an optional account to sync devices is planned (5.28). It goes online for one thing only, and only once turned on: mutual fund prices (5.23).
 
 **Done means:** the app runs on Rupesh's iPhone 15 from a TestFlight or direct Xcode install, ingests HDFC debit/credit SMS automatically via a Shortcuts automation, supports manual expenses, budgets, all dashboards listed below, and has a home-screen widget.
 
@@ -94,13 +94,18 @@ paisa/
 | `budgets` | id, account\_id, category\_id, month (nullable), amount\_paise | `month = NULL` is the default limit; a row with a month overrides it for that month. Each account has its own (5.20) |
 | `salary` | id, account\_id, month (nullable), amount\_paise | Same override pattern as budgets. Salary accounts only |
 | `accounts` | id, name, kind (salary/savings), emoji, color, last4 (nullable), bank (nullable), sort\_order, is\_archived | Phase 15 (5.20). The default account's id is the `default_account` setting, the one the tabs show `current_account` |
-| `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
+| `transactions` | id, type (debit/credit), amount\_paise, occurred\_at, counterparty, account\_last4, bank, ref\_no, source (sms/manual/share/email), category\_id (nullable), account\_id (nullable), note, raw\_text, created\_at, updated\_at | Uncategorised = `category_id IS NULL`; still counted in month totals |
 | `balance_points` | id, account\_id, at, amount\_paise | Phase 16 (5.21). What an account held at a moment; balances are computed from these, never stored |
 | `transfers` | id, from\_account, to\_account, amount\_paise, occurred\_at, note, from\_message, to\_message | Phase 16 (5.21). Never in `transactions`, so no total picks them up. The two message columns hold the transaction rows a transfer was marked from, as JSON, to put them back |
 | `holdings` | id, name, kind (fund/stock), code (nullable), code\_name (nullable) | Phase 17 (5.22). Units, cost and value are computed, never stored. `code_name` is the fund's name at AMFI as picked by the user (5.23); while it is null the code is only a typed note |
 | `trades` | id, holding\_id, type (opening/buy/sell), units\_e4, amount\_paise, occurred\_at, account\_id (nullable), message | Phase 17 (5.22). Never in `transactions`. `account_id` is the account that paid or was paid; `message` holds the transaction row it was marked from, as JSON |
 | `holding_prices` | id, holding\_id, at, price\_e4, fetched\_code (nullable) | Phase 17 (5.22). Every price, with its date. `fetched_code` is the fund code it was fetched for (5.23), null for a typed one |
-| `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed) | Dedup store: fingerprint = SHA-256 of normalised raw text; also keeps `ref_no` when present |
+| `ingest_log` | id, fingerprint (unique), ingested\_at, status (parsed/ignored/failed), ref\_no, raw\_text, received\_at, source, type, amount\_paise, paid\_on, account\_last4, bank, same\_as, ask\_about | Dedup store: fingerprint = SHA-256 of normalised raw text. Since schema 11 (5.24) it also keeps what each message said, so an entry that was edited or deleted is still known when its payment arrives again. `raw_text` is kept while a message is unread. `same_as` and `ask_about` point to another line of the log |
+| `bills` | id, account\_id, name, emoji, category\_id (nullable), amount\_paise, amount\_varies, due\_day (1–31), starts\_on, instalments (nullable), payee (nullable), is\_archived | Phase 25 (5.29). A loan is a bill with `instalments`, the number still to pay when it was added |
+| `bill_payments` | id, bill\_id, due\_month (`YYYY-MM`, the calendar month it was due in), transaction\_id (nullable) | Phase 25 (5.29). Unique per bill and month. No transaction means it was skipped |
+| `events` | id, account\_id, name, emoji, color, budget\_paise, starts\_on, ends\_on, auto\_add, outside\_limits | Phase 26 (5.30). A trip or event. `transactions` gains `event_id` (nullable) and `event_auto`, whether it joined by itself. The two dates are kept at midday, so that they are the same day in another time zone |
+| `wishes` | id, account\_id, name, emoji, price\_paise, category\_id (nullable), is\_need, state (waiting/bought/skipped), ask\_on (nullable), created\_at, decided\_at (nullable) | Phase 27 (5.31). In no total anywhere. `price_paise` is 0 for a shared one until its price is typed; `ask_on` is kept at midday, as an event's days are |
+| `goals` | id, account\_id (a savings one), from\_account\_id (a salary one), name, emoji, color, target\_paise, start\_paise, planned\_paise, is\_archived | Phase 29 (5.33). `transfers` gains `goal_id` (nullable). What is saved is computed, never stored |
 
 `month` is stored as `YYYY-MM` text and names a period, which is a calendar month or a salary-day period depending on the user's toggle (5.11). All amounts are integer paise; units and unit prices are integers in ten-thousandths (`_e4`). A credit from the tracked account is **income**; a debit is an **expense**. A transfer between own accounts is neither (5.21), nor is buying or selling an investment (5.22).
 
@@ -108,15 +113,17 @@ paisa/
 
 | File | Writer | Reader | Shape |
 | --- | --- | --- | --- |
-| `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense |
+| `inbox.jsonl` | App Intents, Share Extension | Flutter app (then truncated) | One JSON per line: `{"text": "…", "received_at": "ISO-8601", "source": "intent"}`. `source` is `intent` for an SMS, `email` or `share`. At most 65,536 characters of a message are kept, cut between words. Quick add (5.19) writes `{"source": "quick_add", "received_at": "…", "type": "debit", "amount_paise": 12000, "category_id": 3, "name": "…"}` and the reader inserts it like a manual expense. From Phase 27 a shared product is `{"source": "wish", "text": "…", "received_at": "…"}` (5.31), with milliseconds so that the same product can be shared again, and from Phase 28 a bill ticked on a widget is `{"source": "bill_paid", "bill_id": 2, "due_month": "2027-01", "received_at": "…"}` (5.32) |
 | `categories.json` | Flutter app | `AddExpenseIntent` | `[{"id": 3, "name": "Food", "emoji": "🍔", "type": "expense"}, …]` in the user's sort order, archived ones left out; rewritten whenever categories change and on every launch |
-| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "transfers_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account. Remaining counts transfers (5.21) and investments bought or sold with the account (5.22); `transfers_paise` is the net of both, negative when more went out. What investments are worth is never in it |
+| `widget_summary.json` | Flutter app | WidgetKit | `{"month": "2026-10", "spent_paise": …, "salary_paise": …, "remaining_paise": …, "transfers_paise": …, "top_categories": [...], "daily_spent_paise": [...], "quick_categories": [...], "updated_at": "…"}`. The default account only (5.20); salary and remaining are null when it is a savings account. Remaining counts transfers (5.21) and investments bought or sold with the account (5.22); `transfers_paise` is the net of both, negative when more went out. What investments are worth is never in it. Phase 28 adds the fields in 5.32 and changes none of these |
 
 The SQLite file itself stays private to the app in v1; the widget never opens the database.
 
 ## 4. Phase plan for Claude Code
 
 Build in this order. Phase 0 is a spike that de-risks the only part we cannot control (iOS message capture); do it before any UI. Each phase ends with the acceptance checks listed; run `flutter test` and a device install before moving on.
+
+**Order from here:** 20, 21, then **25 to 31, then 22 to 24**. Phases 25 to 31 add tables; built first, those tables get their permanent ids in Phase 22 together with everything else.
 
 | Phase | Scope | Acceptance |
 | --- | --- | --- |
@@ -139,6 +146,19 @@ Build in this order. Phase 0 is a spike that de-risks the only part we cannot co
 | 16. Balances | Running balances for savings, Set balance, transfers and the combined total (5.21); templates for the bank messages that fail today | A savings balance worked by hand over two months matches and does not reset; a transfer changes both accounts and no spending or income figure |
 | 17. Investments | Stocks and mutual funds with prices typed in (5.22), counted in the combined total | Units, invested amount, value and gain match a hand-worked example |
 | 18. Automatic prices | Daily mutual fund prices, and stock prices if a reliable free source exists (5.23) | Works offline with the last known prices and their date; nothing but fund or stock codes leaves the phone. Built for funds, and not even codes leave it; no source for stocks may be used (5.23) |
+| 19. Email alerts | Bank emails as a second way in (5.24): HDFC email templates, the same payment seen by SMS and email counted once, Unparsed messages read again when a format is added, setup steps in Settings | An HDFC email handed over by the Shortcuts automation becomes the right entry; an SMS and an email for one payment make one entry, in either order; a message waiting in Unparsed is read once its format is known |
+| 20. Any bank | The user adds a bank and teaches Paisa its messages (5.25), with no app update | A bank that is not built in is added from sample messages, and its later messages are read; a message that does not match stays in Unparsed |
+| 21. Android app | Paisa on Android with its own separate data (5.26) | An Android phone installed by cable reads a new HDFC SMS by itself; the same tests pass; every screen works with no glass; the iPhone app is unchanged |
+| 22. Sync-ready data | Permanent ids, change times and remembered deletions (5.27). Nothing online, nothing visible | Every figure is the same after the upgrade; backups from schema 5 on restore; a deleted entry leaves a record of its deletion |
+| 23. Account and sync | Sign in on each device; data encrypted on the device before upload (5.28) | Two devices end with the same figures after offline edits on both; the same bank message on both makes one entry; the server holds no readable amount, name or note; a second test user can reach none of the first one's rows |
+| 24. Safety | App lock, signed-in devices, delete online data (5.28) | A locked app shows no figure; a removed device stops syncing; deleting online data leaves the device's own copy |
+| 25. Bills and safe to spend | Bills and loans with due days, payments matched to bank messages, the "set aside" and "safe to spend" sums, the Plan page, the Budget ring in three parts and the line on Activity (5.29) | A month worked by hand matches to the paisa; paying a planned bill leaves "safe to spend" unchanged; until a first bill is added every figure and screen is as before |
+| 26. Trips and events | Budgets with a start and end date, expenses marked to them by themselves or by hand, a dashboard each and a summary at the end (5.30) | Spending on a trip leaves "safe to spend" unchanged until the trip's budget is passed; a trip across a salary day matches a hand-worked example; deleting a trip deletes no expense |
+| 27. Should I buy it? | The check with its answers, the waiting list and reminders, opened from Budget, Plan, Shortcuts and the share sheet (5.31) | Each rule gives the answer worked by hand on both sides of its limit, and names itself; checking an item changes no figure; nothing goes online |
+| 28. Widgets | Safe to spend, Coming up, Trip, Waiting list and the lock-screen set (5.32) | The daily amount is right the morning after without opening Paisa; a bill ticked on the widget is one entry in Paisa, also when its bank message arrives; the four older widgets are unchanged |
+| 29. Goals | Goals kept in a savings account and fed by transfers, their line on Accounts, and the Goal widget (5.33) | A transfer to a goal is in no spending figure and lowers "set aside" and "left" by the same amount; balances and the combined total are unchanged |
+| 30. Forecast and category suggestions | The "Until salary day" card on Analytics, and a category suggested from the name (5.34) | The forecast matches a hand-worked month; a suggestion never replaces a category the user picked |
+| 31. Insights | Up to three insights on Summary, the Insights page and the month review (5.35) | Every insight matches a sum worked by hand on both sides of its limit; none that compares months appears with fewer than three full ones |
 
 ### 4.1 Working agreement for Claude Code
 
@@ -168,7 +188,7 @@ A template may also name a `balance` group, the "Avl bal" some messages carry; 5
 
 Date formats to support: `DD/MM/YY`, `DD-MMM-YY`, `DD-MM-YY`. Two-digit years map to 20YY. Amount strips commas and converts to paise. For credits, `party` keeps the whole NEFT/IMPS descriptor; the row title shows the first 40 characters.
 
-**Dedup.** Fingerprint is the primary key. As a second guard, if a new transaction has the same `ref_no`, `amount_paise`, `occurred_at` date, type, bank and account digits as an existing one, or as a message a transfer holds, treat it as a duplicate. Type and digits count because a transfer between two own accounts brings two messages with one ref, and both must be kept (Phase 16). Manual expenses are never deduped. The last processed `received_at` is stored in settings so the inbox reader can also skip stale lines if the file is ever replayed.
+**Dedup.** Fingerprint is the primary key. As a second guard, if a new transaction has the same `ref_no`, `amount_paise`, `occurred_at` date, type, bank and account digits as an existing one, or as a message a transfer holds, treat it as a duplicate. Type and digits count because a transfer between two own accounts brings two messages with one ref, and both must be kept (Phase 16). What the messages said is compared (`ingest_log`), not their entries, which may have been edited or deleted. Manual expenses are never deduped, but a message read again from Unparsed asks about one that looks the same (5.24). The last processed `received_at` is stored in settings so the inbox reader can also skip stale lines if the file is ever replayed. A line up to a minute older is still read, as two automations can write at once.
 
 **Other banks later.** Adding a bank = adding a template file in `domain/parser/templates/<bank>.dart` plus golden tests; no UI change.
 
@@ -225,7 +245,7 @@ All charts use fl\_chart and the same month/date pickers. Empty states show a sh
 
 ### 5.9 Settings
 
-Tracked senders · Salary default · Categories (manage, reorder, archive) · Unparsed messages · Month boundary (5.11) · Automatic prices (5.23) · Export: Excel per month (5.10), CSV, JSON · Backup/restore · About. No login, no cloud sync in v1.
+Tracked senders · Salary default · Categories (manage, reorder, archive) · Unparsed messages and possible duplicates · Setup steps for SMS and email (5.24) · Month boundary (5.11) · Automatic prices (5.23) · Export: Excel per month (5.10), CSV, JSON · Backup/restore · About. No login, no cloud sync in v1.
 
 ### 5.10 Monthly Excel export
 
@@ -437,7 +457,7 @@ Agreed with Rupesh on 2026-12-29, with a sketch of the Accounts tab. Changed the
 
 ### 5.22 Investments (Phase 17)
 
-Stocks and mutual funds, with units and prices typed in by the user. Paisa shows figures only: no advice, ratings or suggestions. Fund prices can also be fetched (5.23).
+Stocks and mutual funds, with units and prices typed in by the user. Paisa shows figures only: no advice, ratings or suggestions. An insight may compare what was invested with an amount the user set (5.35), and nothing more. Fund prices can also be fetched (5.23).
 
 **Data.** `holdings`, `trades` and `holding_prices` (3.2). Names are unique, case-insensitive. Units and prices have at most four decimals and eight digits before the point, kept as integers in ten-thousandths; money is integer paise. The maths is in `lib/domain/holdings.dart` and uses no doubles.
 
@@ -494,23 +514,270 @@ The price's line says "AMFI's price" and the history says "From AMFI" or "Typed 
 
 **Failure.** Every price stays as it was. The status says in a sentence what went wrong, with the date and time of the last good update and Refresh.
 
+### 5.24 Email alerts (Phase 19)
+
+Agreed with Rupesh on 2026-12-30. News reports say HDFC and other banks stop SMS for UPI payments of ₹500 or less from January 2027 (HDFC from the 1st), while emails continue. The bank's own notice has not been seen.
+
+**How it gets in.** A second Shortcuts personal automation, **Email** from the bank's alert address, set to run immediately, runs the same `Ingest bank message` intent (2.1) with the email as input. Paisa never signs in to a mailbox and never goes online for this. The Share Extension stays the manual way. The email has to reach Apple's Mail app, and how quickly it does depends on the account.
+
+**Which way it came.** The intent has a Kind, SMS or Email, SMS unless set, so an automation made earlier keeps working. A format can also be marked as an email's, for one that was shared or came without the Kind. A message with no text is refused with an error Shortcuts shows, not dropped.
+
+**Reading it.** An email is longer than an SMS and can carry a greeting, a footer, links and HTML leftovers. Tags, entities, invisible characters and line breaks are taken out before reading (`messageWords`); the stored text and the fingerprint are untouched. Templates match only the sentence that states the transaction, and every part of a pattern has a length limit, so none can hang. An email that states two different payments is not read. As for SMS, a message that does not match is kept whole in Unparsed and nothing is guessed. An email that names no tracked sender is kept there too, as its automation is set to the bank's own address; an SMS that names none is still dropped without its text. Wording is confirmed only by a real message; one that is not yet confirmed is marked so in the code and in PROGRESS.
+
+**One payment, two messages** (`lib/domain/same_payment.dart`). A payment can send an SMS and an email. With the same reference number, amount, direction, account and date they are one entry, whichever comes first, and the later one only fills in what the first lacked, never what the user has changed. This compares what the messages said, so it also holds for an entry that was edited, deleted, or is held by a transfer or an investment.
+
+Without a reference on both, the same amount, direction and account on the same date from the other channel is not dropped by itself: both are kept and counted, and the user is asked. The date is the one in the messages, as an email can arrive hours late. The same reference with a date up to two days apart is asked about too. If the user deleted the first entry, the later message is held back until they say. Two equal payments by the same channel are always two entries, and one message of each channel is paired at most.
+
+**The question** is on Activity for the current account and in Settings → Possible duplicates: **Same payment** or **Two payments**. "Same" keeps the first entry, or the later one if only that is changed, or is a transfer or an investment; it takes over a name, category, note or reference the kept one lacks. Deleting either entry by hand settles it too.
+
+**Unparsed is read again** when the app has a format it did not have before, and on request. A message read this way keeps its own date and arrival time. If an entry typed in by hand looks the same (amount, direction and account, within seven days; a transfer or investment within two), nothing is added until the user says whether it is the same payment. "Same" keeps what they typed and fills in the rest.
+
+**Setup** is in Settings, with the steps for the SMS and the email automation. Checked on Apple's pages on 2026-12-30:
+
+| Question | What Apple's guide says |
+| --- | --- |
+| Email trigger | [iOS 26](https://support.apple.com/guide/shortcuts/communication-triggers-apdd711f9dff/9.0/ios/26): Sender, Subject Contains, Account, Recipient; all that are set must match. The iOS 27 guide lists Email and Message as automations that can run by themselves, without their options |
+| Running without asking | [iOS 27](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/10.0/ios/27): the shortcut's info button → Privacy → Allow Running When Locked. "Run Immediately" is on no page that was read |
+| What an email hands over | Not stated: neither whether it is the body, nor its form. The steps assume Shortcut Input is text or can become text |
+| Mail app, locked iPhone, delay | Not stated for the Email trigger |
+
+### 5.25 Any bank (Phase 20)
+
+**Adding.** Settings lists banks. A bank has a name, the words or sender that identify its messages, and the accounts it holds. HDFC is built in; the `bank` enum gives way to a table, and existing rows keep their bank.
+
+**Teaching a format.** The user pastes a message or picks one from Unparsed, marks the amount, date, payee, account digits and, if there is one, the reference, and says whether money went out or came in. Paisa turns that into a pattern, with the rest of the sentence as fixed text, and shows how it reads the user's other messages before it is saved. A format can be edited, switched off and deleted; entries already made stay.
+
+**Safety.** A format needs an amount, a direction and an account to be saved. A message that matches two formats differently, or has an impossible amount or date, goes to Unparsed. A format can never run code or hang the app: the user marks parts, and never types a pattern.
+
+### 5.26 Android app (Phase 21)
+
+The same Flutter code, with a Kotlin SMS receiver that appends to the app's private inbox file in the format of 3.3. The user grants `RECEIVE_SMS`; without it, adding by hand and sharing text still work. Installed by cable. The home-screen widget, quick add, import of old SMS and Google Play are not in this phase.
+
+Android has no Shortcuts, so bank emails are not read there. They reach Android from the iPhone through sync (5.28).
+
+### 5.27 Sync-ready data (Phase 22)
+
+Every row that syncs gets a random id that is unique across devices, a change time and, once deleted, a record of the deletion. Rows that both devices make by themselves, such as built-in categories, get the same id on both. A new migration and nothing online.
+
+### 5.28 Account, sync and safety (Phases 23 and 24)
+
+**Who.** Rupesh alone at first; friends may join later (decided 2026-12-30). A friend has their own account and sees only their own data. Seeing or splitting expenses together is not planned.
+
+**Made for more than one person from the start**, as these are hard to add later:
+- Every row on the server belongs to one user, and the server itself refuses everyone else. Tested with two users.
+- Every user has their own encryption key and recovery key. No key is shared or built into the app, and Rupesh, who runs the server, cannot read a friend's data.
+- No bank, account, name or address of Rupesh's is built into the app.
+- Sign-up is closed: Rupesh adds a person. There is no public sign-up.
+
+**Sync.** Paisa works in full without an account and offline. Changes are sent when there is a connection. When two devices edit the same entry, the later change wins; a deletion beats an older edit. A bank message is counted once whichever device reads it, by the same rules as 5.24. Joining a device that already has data asks first: join the two, or replace this device's.
+
+**Safety.** Data is encrypted on the device before upload, from the first version. The recovery key is shown once, for the user to save; without it and without a signed-in device the online copy cannot be opened, and Paisa says so before turning sync on. Backup and restore stay.
+
+**Before a friend joins**, not part of these phases: an email service for sign-in and password mails, a way to install (Apple's paid membership for iPhone; by cable or Google's current rules for Android), and a short privacy note.
+
+**To confirm before Phase 23:** the service (Supabase proposed), its limits then, and any new packages. Rupesh agreed to go online for fund prices only (5.23); starting Phase 23 needs its own yes.
+
+### 5.29 Bills, loans and safe to spend (Phase 25)
+
+Agreed with Rupesh on 2026-12-31 for 5.29 to 5.35, from drawings of the screens. The drawings used invented figures; the rules here decide.
+
+**What it answers.** "Left this month" (5.21) does not know what is already promised. **Safe to spend** is what is left after that:
+
+- `set aside` = bills still to pay + trips (5.30) + goals (5.33)
+- `safe to spend` = left this month − set aside
+- `a day` = safe to spend ÷ days from today to the period's last day, today included, rounded down to a whole rupee
+
+Salary accounts with a salary only, and only the current period. Other periods, savings accounts and accounts with nothing planned show what they show today. The maths is pure Dart in `lib/domain/safe_to_spend.dart`.
+
+**Bills.** Name, emoji, amount, day of the month, account, and a category for its expense. Monthly only. In a month without that day it is due on the last day. The first one due is on or after `starts_on`, the day it was added unless changed. **Amount varies** marks one such as electricity: its amount is an estimate, and what was paid is what counts once it is paid. Editing a bill changes what is still to pay, never a payment made. An archived bill has nothing more due and keeps its payments; one with no payments can be deleted.
+
+**Loans.** A bill with a number of instalments left. Each payment lowers it, a skipped month does not, and at zero the bill is finished. Interest is not worked out, and no debt is taken off the combined total (5.21).
+
+**Still to pay** is every unpaid month due before the period ends, also ones overdue from earlier periods. One due on the next salary day belongs to the next period, as that salary pays it.
+
+**Paid.** A payment links one month of a bill to one transaction. The expense is in "spent" and in its category like any other; the bill leaves "set aside" in the same change, so nothing is counted twice. Ways to get there:
+- **By a bank message.** A debit in the bill's account is linked by itself only when its payee is the bill's payee and the amount is equal, or the bill's amount varies, and it is dated from 10 days before that due day to the day before the next one. The payee is learnt from the first payment the user links, and compared without case or punctuation. If only the amount fits, or two bills do, Paisa asks and links nothing.
+- **By hand.** The circle on a bill adds its expense through the add sheet, filled in, or links one already there. If its bank message comes later and fits the bill, the two become one entry, keeping what the user typed (as 5.24). If the two amounts differ, Paisa asks first, as they may be two payments.
+- **Skip this month.** Nothing is due and no expense is made.
+- **Not this bill** unlinks a payment and keeps the expense. Deleting the expense, or marking it as a transfer or an investment, makes the bill unpaid again; Undo links it back.
+
+**Plan page.** Opened from Budget's Set aside card, not a sixth tab, and from Settings → Bills, loans and trips, which is the way to add the first one. "Before <salary day>" lists the bills by due day with a circle, the due date, "Paid" or "Overdue", and instalments left; then the salary day; then trips and goals once their phases are built. + adds one.
+
+**Budget.** The ring has three arcs of the salary: safe (`income`), set aside (amber `#F0C36A`; a darker amber in light, at least 3:1 on `bg`) and the rest, with a legend, as colour alone must not tell them apart. The centre reads "Safe to spend", the amount and "₹X a day, N days". The line under it keeps "₹X left of ₹Y" and the way to edit the salary. Then the Set aside card, then the category limits as they are. When safe to spend is negative the centre says "Short by ₹X" in `debit` and there is no daily amount.
+
+**Activity.** Under the month's total, one line: "Safe to spend · ₹X a day". A tap opens Budget. Current period only.
+
+**Category limits** (5.5, 5.16) do not know about bills: a rent of ₹22,000 needs a Housing limit that allows it.
+
+**Exports.** JSON and backup carry both tables. Excel's month Summary gains set aside and safe to spend; the AI report lists the bills. CSV keeps its columns (5.10).
+
+### 5.30 Trips and events (Phase 26)
+
+A budget for something with dates: a trip, a wedding, a festival, a house move. Called "Trips and events" in the app and `events` in the data.
+
+**Making one.** Name, emoji, colour, budget, first and last day, the account that pays, and two switches, both on: **Add new expenses by itself** and **Keep out of monthly limits**. It then offers the expenses already dated inside it, and "Add earlier expenses" picks others, such as tickets booked before.
+
+**Which expenses.** An expense has at most one event, and keeps its category.
+- While an event runs, a new debit dated inside it joins by itself, from any way in (bank message, quick add, add sheet) and from **any account**. A payment linked to a bill does not. This happens once, when the row is made, so one the user takes out stays out.
+- Two events that add by themselves cannot overlap; the second is saved with that switch off, and says so.
+- The add/edit sheet has an event chip, shown when an event is running or chosen. Activity shows the event's emoji on its rows.
+- Each day with rows that joined by themselves shows how many on the dashboard, and each comes out with one tap.
+- One that joined by itself leaves when it is linked to a bill later, as the bill already set that money aside. One put there by hand stays.
+- A credit joins only by hand. A refund then lowers what the event has spent, and stays income in the month as today.
+
+This is the one place that shows rows of several accounts together, an exception to 5.20; a row from another account names it.
+
+**Set aside.** Only for the salary account that pays. For the current period:
+1. `base` = budget less what was spent on it before the period began
+2. `portion` = base × the event's days inside this period ÷ its days from the period's start on, rounded up to a paisa
+3. `set aside` = portion less what was spent on it in this period, never below zero
+
+"Spent" in these three lines leaves refunds out, as "left this month" does not have them either; the dashboard counts them. Spending from another account lowers `set aside` too, as this salary no longer has to pay for it.
+
+`set aside` is zero for an event that has ended, that starts after this period, or that a savings account pays. For an event inside one period this is simply its budget less what was spent, so its spending leaves "safe to spend" where it was until the budget is passed.
+
+**Monthly figures.** Event spending always counts in the month's spent, its category's total, the donut and Analytics. With Keep out of monthly limits it does not count against category limits, and that category's row says "₹X on trips".
+
+**Dashboard.** Opened from the Plan page.
+- **Left** = budget less spent, large, with "day N of M", then left ÷ days left (today included) as "a day", and what was spent.
+- **Money left:** a line of what was left at the end of each day, and a dashed line at an even pace from what was left when it began down to zero on the last day. The heading is the difference after today: "₹X better than plan", "₹X over plan" or "On plan". Below zero the line and heading are `debit`.
+- **Each day:** one bar per day, and "₹X before the trip" when there was any.
+- **Where it went:** categories with amount and share, then the entries by day.
+- Before it starts: days to go and what is spent so far. After it ends: total, under or over budget, average day (without what came before), biggest day and top category. Expenses can still be added and taken out.
+
+**Plan page.** It lists the account's trips and events with what is left of each, those that have ended last, and those a savings account pays for, as that has no Plan page.
+
+**Deleting** one keeps its expenses, unmarked, and has Undo.
+
+**Exports.** JSON and backup carry it. Excel's transaction sheet gains a Trip column, and the AI report names it. CSV keeps its columns.
+
+**Not in it:** other currencies, and splitting with other people (5.28).
+
+### 5.31 Should I buy it? (Phase 27)
+
+For the urge to buy something: a name, a price, a category, and "I want it" or "I need it". Fixed rules on the phone, **no AI and nothing sent**. It knows whether the item fits the money, never whether the price is fair or the product good, and says so.
+
+**The answer** is the first rule that applies:
+
+| # | When | Answer |
+| --- | --- | --- |
+| 1 | The price is more than safe to spend | **Not now**, "₹X more than is safe to spend" |
+| 2 | It passes the category's limit | **Wait** until the next period if the price fits that whole limit; if not, Wait with no date, "more than your whole Shopping limit" |
+| 3 | The daily amount falls by 25% or more | **Wait** until the next period |
+| 4 | It is a want, and the price is at least the user's amount (₹2,000 at first) | **Sleep on it** until tomorrow |
+| 5 | None of these | **Go ahead** |
+
+A need skips 3 and 4. An item that has been on the waiting list since an earlier day skips 4, as it has been slept on; otherwise a big want would be put off for ever. Rule 3 compares the price with safe to spend itself, as the days are the same before and after, so rounding the daily amount to a rupee changes no answer. Once goals exist (5.33), a price above safe to spend that would fit without this period's goals is a **Wait**, "would delay Goa trip", not a Not now.
+
+**Under the answer,** every figure it used: safe to spend and the daily amount after buying, the category's limit, bills and goals, each with a tick or a cross and its amount, not colour alone. The price is also given in days of salary (salary ÷ 30, one decimal). With no bills entered it adds "Paisa knows of no bills, so this may be too hopeful". Without a salary, or for a savings account, it asks for a salary instead of answering.
+
+**Then the user decides.** Remind me, Skip it, and "Buy anyway" on every answer but Go ahead, which has "I bought it". Remind me uses the answer's own day; for one without a day the user picks it. Buying opens the add sheet filled in, and the item is bought only once that is saved. After a Not now, "Make it a goal" (Phase 29) proposes a monthly amount and says how many months it takes.
+
+**Waiting list.** Items still being thought about, with the day Paisa asks again, and skipped ones. "Decided not to buy" adds up the prices of the skipped ones. It is a figure to enjoy, not money: it is in no total. "Move to goal" (Phase 29) opens a transfer filled in. When the day comes the check runs again with that day's figures. An item can be deleted. The list belongs to one account, as everything else does (5.20), and also holds the user's amount for rule 4.
+
+**Reminders** are local notifications at nine in the morning, through Paisa's own Swift channel `paisa/reminders`. The app sends all of them each time the list changes and on every opening, so none is left over from an item that was decided or deleted, or from before a restore. A tap opens the check on that item. iOS is asked for permission at the first Remind me, never at launch; if refused, the list still asks inside the app. The text names the item and no amount; an amount in a shared name is left out of it.
+
+**Ways in.** A row on Budget and on the Plan page; `paisa://buy`; an App Shortcut "Should I buy it?" that opens the app, for Back Tap; and the share sheet, where the Share Extension asks "Bank message" or "Something to buy" and the second writes a `wish` line (3.3). Its first line becomes the name; a link is kept as text and never opened, so the price is usually typed. A share that is only a link has the link as its name. The link, the shortcut and what is shared all go by the default account; the rows go by the account shown.
+
+### 5.32 New widgets (Phase 28)
+
+Added to the four of section 6, which stay as they are, as are their kinds. All show the default account.
+
+| Widget | Sizes | Shows |
+| --- | --- | --- |
+| **Safe to spend** | small, medium | Amount, a day, days to salary; medium adds set aside and +. A blue level behind stands for safe ÷ left, and is lower as it shrinks. Short: red, "Short by ₹X" |
+| **Coming up** | medium | The next three bills with date, amount and a circle, and the sum before salary day |
+| **Trip** | small, medium | The running trip, else the next one: left, a day, day N of M, and the line of money left; medium adds better or over plan |
+| **Waiting list** | small | The item Paisa asks about next, its price and the days to go |
+| **Lock screen** | circular, rectangular, inline | Safe to spend as a gauge; the amount and the next bill; "₹X a day" |
+
+**Data.** `widget_summary.json` gains, all for the default account:
+- `period_end`: the first day of the next period.
+- `safe_paise` and `set_aside_paise`: today's, null without a salary or with nothing planned.
+- `set_aside_changes`: `[{"from": "2027-01-13", "set_aside_paise": …}]`, as a trip that ends inside the period gives back what it did not use, and with nothing left planned it becomes null.
+- `bills`: id, name, emoji, amount, `due_on` and `due_month`. Every one still to pay before `period_end`, overdue ones too, for their sum, and later ones up to three in all.
+- `trips`: name, emoji, first and last day, budget, left, and `left_by_day_paise`, what was left when it began and at the end of each of its days. All that have not ended, by first day, as the next can begin before Paisa is opened again.
+- `wish`: id, name, emoji, price and `ask_on`, or null.
+
+A file without them, as an older app wrote, shows "Open Paisa". Where only the thing itself is missing, the widget says so: no salary, no bill, no trip, an empty waiting list.
+
+**By the day.** "A day", "days to go" and "day N of M" change at midnight without the app, so the timeline has one entry for each day until `period_end`. From that day on all of them say "Open Paisa for the new month" and show no amount. The sums are in `ios/PaisaWidget/Plan.swift`; its tests read `test/fixtures/widget_summary.json`, which the Dart tests write and check.
+
+**Ticking a bill.** The circle is a button (App Intent, iOS 17) that appends a `bill_paid` line to `inbox.jsonl` (3.3) and shows it ticked at once. The app then does what the circle on the Plan page does, for the bill's amount and at the time of the tap; one paid, skipped, archived, deleted or finished by then is left alone. If Paisa was still asking whether a bank message paid that month, and there is only one such message, the tick is the answer Yes and no expense is added.
+
+The unread line itself is the tick: a widget that is drawn again finds it there, and a second tap writes nothing. The ticked bill stays until midnight and then makes room for the next one; set aside and the sum leave it out at once. Only bills due before `period_end` have a circle, as on the Plan page.
+
+**Private.** Amounts are marked `privacySensitive`, so iOS can hide them on a locked phone.
+
+**Still true:** a bank message that arrives while Paisa is closed is in no widget until the app opens (section 6).
+
+### 5.33 Goals (Phase 29)
+
+**A goal** has a name, emoji, colour, target, the savings account it is kept in, the salary account that pays, an amount planned for each period, and what is already saved at the start. `saved` = the start + transfers into it − transfers out of it.
+
+**Transfers.** The transfer sheet has a goal chip when the savings account has goals. A transfer has at most one. Nothing else feeds a goal: income straight into savings is not in one until the user says so by editing its start.
+
+**Set aside** = the smaller of the planned amount and what the target still lacks, less what its salary account transferred to it in this period, never below zero. A planned transfer therefore lowers "left" and "set aside" together, and "safe to spend" stays.
+
+**Where it shows.** Tiles on the Plan page, a line with a bar under its account on the Accounts tab, and a small **Goal** widget with a ring. No balance and no total changes. When the goals of an account add up to more than its balance, the account says so.
+
+**With the others.** A trip whose account is a savings one can name a goal kept there: its budget starts as what is saved, and nothing is set aside for the trip. The waiting list and the buying check gain their goal buttons and rule (5.31).
+
+A reached goal has nothing more set aside. Deleting one keeps its transfers, unmarked, with Undo.
+
+### 5.34 Forecast and category suggestions (Phase 30)
+
+**Until salary day** is the first card on Analytics: a line from what is left now to the period's last day, with a dot where bills are due. Current period of a salary account with a salary only; it does not swipe.
+- **Bills** go out on their due day, overdue ones today; **trips** in equal parts over their days left; **goals** on the last day.
+- **Everyday spending** goes out each day after today at the period's own pace: debits that belong to no bill and no trip ÷ days so far, today included. In the first 7 days the last period's pace is used; with neither there is no everyday part, and the card says so.
+- The heading is what would be left on the last day, "About ₹X", rounded to ₹100. If the line goes below zero, it is the first day it does, in `debit`.
+
+**Category suggestions.** For a row whose title (5.18) equals an earlier one's, without case, spaces or punctuation, Paisa suggests the category last used for it, of the same type.
+- **Add sheet:** the category is preselected and marked "Suggested". Picking another replaces it; a category already picked is never changed.
+- **Bank messages** still arrive uncategorised. Their row shows the suggestion, dimmed, with a tick to accept it, and "Accept all" when there are several. Nothing is categorised without a tap.
+
+### 5.35 Insights and the month review (Phase 31)
+
+One line on what stands out, the sum behind it, and one thing to do. Fixed rules in `lib/domain/insights.dart`: **no AI and nothing sent**. Not the AI summary of section 7. For a second opinion there is Export for AI (5.10), which the user shares.
+
+**The rules,** in this order. "Usual" is the average of the last three full periods up to the same day of the period; bills and trips are left out of both sides.
+
+| Insight | When | Offers |
+| --- | --- | --- |
+| **Limit** | From day 7: at this period's pace, bills counted once, a category would pass its limit | "Keep it under ₹X a day" |
+| **Above usual** | A category is at least 20% and ₹500 above usual | See its expenses |
+| **Bill went up** | A bill that does not vary was paid at least 5% more than the time before | Change the bill |
+| **Small ones** | At least 10 expenses under ₹300 that make ₹2,000 or more, and more than usual | See them |
+| **Save more** | All of the last three periods ended with money left; half of the lowest, rounded down to ₹100, is ₹1,000 or more | A larger plan for a goal, or a transfer filled in |
+| **Investing** | The user has set a monthly amount to invest; past the middle of the period less was bought, and the rest fits in safe to spend | Add an investment |
+| **Well done** | A category is at least 20% and ₹500 below usual | Nothing; it is one line under the others |
+
+- **Three at most,** then one Well done. "Not useful" hides that kind; Settings → Insights brings it back, and has the monthly amount to invest.
+- Those that compare months need three full periods with entries. Until then only Limit and Bill went up can appear.
+- **Investing** never names a fund, a stock or an amount of Paisa's own. The amount is the user's (5.22).
+- Wording states the figure and does not scold.
+
+**Where.** One card on Summary with the first insight and how many there are, for the current period only; it opens the Insights page. No card when there is none.
+
+**Month review.** Once, when Paisa is first opened in a new period: what was left, salary, spent, transferred and invested, the category that rose and fell most against the period before, what was decided against (5.31), and one thing to try, which is the first of Save more, Above usual and Limit that applies. "Do this" opens it filled in. Earlier reviews are kept behind the clock on the Insights page and worked out again from the data, not stored.
+
 ## 6. iOS home-screen widget
 
 A WidgetKit extension (SwiftUI) that reads `widget_summary.json` from the App Group; it never touches SQLite or the Flutter engine. The Flutter app rewrites the JSON and calls `WidgetCenter.reloadAllTimelines` (via `home_widget`) after every transaction, budget or salary change.
 
 - Four widgets on a dark card of rounded tiles (Rupesh, Phase 12): **Spent and remaining**, the original (small: spent, remaining, salary bar; medium: adds top 3 categories and an add link), **Left this month** (small: ring; medium: ring, +, −, Activity, Analytics), **Quick categories** (medium: ring and the first four expense categories), **Month's expenses** (medium: total, day bars, +, −). The ring's arc is spend against salary. + adds income and − adds an expense; a category tile opens the add sheet on it (`paisa://add?type=income`, `paisa://add?category=<id>`, `paisa://dashboards`).
-- Families: `systemSmall` and `systemMedium` in v1; lock-screen (`accessoryRectangular`) is a nice-to-have.
+- Families: `systemSmall` and `systemMedium` in v1; the lock screen comes in Phase 28 (5.32), with four more widgets.
 - Content is still to be decided; the JSON already carries month, spent, salary, remaining, top categories and `updated_at`, so the widget can start as "Spent / Remaining this month" with a progress bar and grow from there without changing the bridge.
 - Tapping the widget deep-links to the Expenses screen (`paisa://expenses`); a secondary small button on the medium family deep-links to the manual-add sheet (`paisa://add`).
 - Because the SMS intent does not run the Flutter engine, the widget lags until the app is next opened. If that proves annoying, Phase 7+ can port the two HDFC regexes to Swift so the intent updates the summary directly.
 
 ## 7. Future phases
 
-**Android.** Same Flutter code. Add a Kotlin `BroadcastReceiver` for `android.provider.Telephony.SMS_RECEIVED` that appends to the app's private inbox file, plus a Glance widget reading the same `widget_summary.json`. Needs `RECEIVE_SMS` at runtime; fine for a sideloaded APK, Google Play would require a declaration form. Optionally a one-time import of historical SMS via `READ_SMS` to backfill months.
+**Android.** Now Phase 21 (5.26); the widget and the import of old SMS stay here. Same Flutter code. Add a Kotlin `BroadcastReceiver` for `android.provider.Telephony.SMS_RECEIVED` that appends to the app's private inbox file, plus a Glance widget reading the same `widget_summary.json`. Needs `RECEIVE_SMS` at runtime; fine for a sideloaded APK, Google Play would require a declaration form. Optionally a one-time import of historical SMS via `READ_SMS` to backfill months.
 
-**AI summary.** A "This month" card that sends an anonymised aggregate (category totals, counts, deltas vs last month, never counterparty names unless the user opts in) to the Claude API and shows a 3–4 sentence summary and one suggestion. Needs an API key stored in the iOS Keychain, a settings toggle, and a cached result per month. Keep the prompt and schema in `features/ai/`.
+**AI summary.** Not planned; the insights of Phase 31 (5.35) use no AI and send nothing. A "This month" card that sends an anonymised aggregate (category totals, counts, deltas vs last month, never counterparty names unless the user opts in) to the Claude API and shows a 3–4 sentence summary and one suggestion. Needs an API key stored in the iOS Keychain, a settings toggle, and a cached result per month. Keep the prompt and schema in `features/ai/`.
 
-**Other candidates (backlog, not committed):** multiple accounts and banks, recurring expense detection, iCloud backup of the SQLite file, Face ID lock. (The "add expense" intent is now Phase 13, 5.19.)
+**Other candidates (backlog, not committed):** recurring expense detection (bills are entered by hand in Phase 25), iCloud backup of the SQLite file, Face ID lock. (The "add expense" intent is now Phase 13, 5.19.)
 
 ## 8. Open questions
 
@@ -521,4 +788,5 @@ A WidgetKit extension (SwiftUI) that reads `widget_summary.json` from the App Gr
 - [ ] Default category list: keep the seed in 3.2 or start from your own?
 - [ ] Which bank is the second account with? If not HDFC, Phase 15 or 16 needs sample messages with the personal details changed.
 - [x] May Paisa go online for prices (Phase 18)? Yes, on 2026-12-29, for prices only (5.23).
+- [x] Reminders (Phase 27) need local notifications: through our own small Swift channel, or a package? Our own channel, on 2026-12-31: three calls to Apple's framework do it, like the four channels there are, and a package would add a dependency and its time zone data.
 - [ ] App name: keep "Paisa" or pick another before Phase 1 (bundle ID and App Group ID derive from it).

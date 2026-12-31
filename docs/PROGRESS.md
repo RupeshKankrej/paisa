@@ -1,5 +1,238 @@
 # Progress
 
+## Phase 28: New widgets (2026-12-31)
+
+Status: built on branch `phase-28-widgets` (from `phase-27-buy-check`), not merged or pushed. SPEC 5.32. On the iPhone since 2026-12-31.
+
+### What was built
+- **Safe to spend**, small and medium: the amount, a day, days to the salary day, and a blue level; medium adds set aside and Add expense. "Short by ₹X" in red.
+- **Coming up**, medium: three bills with a circle each, and the sum before the salary day. A tap on a circle marks the bill as paid without opening Paisa.
+- **Trip**, small and medium: left, a day, day N of M and the line of money left; medium adds better or over plan. The next trip shows its days to go.
+- **Waiting list**, small: what Paisa asks about next. A tap opens it.
+- **Lock screen**: round, rectangular and the line above the clock.
+- **By the day:** one timeline entry a day, so the figures change at midnight without Paisa. From the first day of the new period they say "Open Paisa for the new month".
+- **Data:** no schema change. `widget_summary.json` gains fields and `inbox.jsonl` the `bill_paid` line. The sums are in `ios/PaisaWidget/Plan.swift`, the views in `PlanWidgets.swift`.
+
+### Decisions
+- **The unread inbox line is the tick.** Nothing else is stored, so a redraw cannot lose it and a second tap finds it. The bill stays ticked until midnight, then makes room for the next.
+- A tick also answers "Did this pay a bill?" when exactly one bank message is waiting for that month, and teaches the payee. Otherwise there would be two entries. With two such messages Paisa goes on asking.
+- After a tick, a bank message from a payee the bill does not know yet is still asked about, as in Phase 25. Yes makes them one entry.
+- `set_aside_changes` was not in the spec. A trip that ends gives back what it did not use the next day, and without this the daily amount would be wrong that morning.
+- `trips` is a list and holds what was left by day, not one `trip` with its spending. The next trip can begin before Paisa is opened, and refunds need no second sum in Swift.
+- Bills due after the period have a calendar and no circle, as the Plan page does not offer to pay them either.
+- The new fields are read apart from the old ones, so nothing in them can blank the four older widgets.
+- The new widgets use the same dark card, in light and dark, as the older ones.
+- The round one rounds down, so it never shows more than there is.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 649 passed, 3 skipped, as they need the private Quanto file.
+- Swift: 15 tests passed on an iOS simulator, 7 of them new. The app builds for the simulator and, unsigned, as a release for the phone, with the widget extension and no new target.
+- Worked by hand, in Dart and in Swift from the same file: 76,454.33 left less 48,300 set aside is 28,154.33 safe, 1,407 a day on 8 January and 1,481 on the 9th. A trip that ends on the 12th gives back 3,800, so 2,130 a day on the 13th, and 31,954 on the last day.
+- A tick read twice, for a month paid or skipped, or for a bill archived, deleted or finished adds nothing. With its bank message before or after it there is one entry.
+- **Run on a simulator** (iPhone 18 Pro, iOS 27.2) with invented data: every new widget in every size on the home and lock screens; short, nothing planned, a savings account, an old file, after the period's end, and very long names and amounts. Two taps on a circle wrote one line with Paisa closed. Opened then, Paisa had one expense, still one after the same line was read again, and one after its bank message.
+- The four older widgets in all their sizes were compared with the Phase 27 build on the same file: the same picture, apart from differences of one step in 255.
+- **Not run on a phone.** Not seen anywhere: a real midnight passing (tested on the timeline's entries), amounts hidden on a locked phone, and the tinted and clear home-screen styles.
+- **The tick could not be seen to appear at once.** On the simulator a tapped circle goes dim and stays so until the screen is touched again, though the line is written. Apple's own Reminders widget does the same there, so it seems to be the simulator. Check it on the phone.
+
+### What to verify on the device
+1. Back up first, then install in place and open Paisa once. The older widgets look as before.
+2. Add Safe to spend, Coming up, Trip and Waiting list to the home screen, and the three on the lock screen. The figures agree with Budget and Plan.
+3. Tap a circle on Coming up for a bill just paid: it is ticked at once. Open Paisa: one expense, and the bill is paid.
+4. When that bill's bank SMS arrives there is still one entry, or a question if its payee is new.
+5. Next morning, before opening Paisa: "a day" has changed and there is one day less.
+6. On the salary day, before opening Paisa: "Open Paisa for the new month", without an amount.
+7. Settings → Face ID & Passcode → turn off Lock Screen Widgets, or lock the phone: see which amounts are hidden.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`1b7f2aa`, schema 14 as before), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so it was not opened from here; the data was not read or copied. Rupesh confirmed the same day that the figures are right and that a circle on Coming up ticks at once. Not yet confirmed on the phone: the daily amount the next morning, the new month's message, a ticked bill's bank message, and amounts hidden while locked. The profiles were not renewed.
+- A bill whose amount varies and that knows no payee can still end as two entries if the bank's amount is not the estimate, as when it is paid from the Plan page (Phase 25).
+- A bank message that arrives while Paisa is closed is in no widget until it is opened (SPEC 6).
+- The older widgets do not count a ticked bill until Paisa is opened (backlog).
+- Still open from before: Back Tap (Phase 27), a trip joined by a real bank message (Phase 26), a bill paid by one (Phase 25) and Phase 19's own checks. The profiles expire on 2027-01-06 at 00:45 IST.
+
+## Phase 27: Should I buy it? (2026-12-31)
+
+Status: built on branch `phase-27-buy-check` (from `phase-26-trips`), not merged or pushed. SPEC 5.31. On the iPhone since 2026-12-31.
+
+### What was built
+- **The check:** name, price, category, want or need. It answers Not now, Wait, Sleep on it or Go ahead, names the rule, and lists every figure it used with a tick or a cross. The price is also given in days of salary.
+- **Then:** Remind me, Skip it, and Buy anyway or I bought it. Buying opens the add sheet filled in, and the item is bought only once that is saved.
+- **Waiting list** per account: Time to decide, Waiting, Skipped, and "Decided not to buy". It also has the price from which a want is slept on, ₹2,000 at first.
+- **Reminders** at nine in the morning, naming the item and no amount. iOS is asked at the first Remind me.
+- **Ways in:** a row on Budget and on Plan, `paisa://buy`, the App Shortcut "Should I buy it?", and the share sheet, which now asks "Bank message" or "Something to buy".
+- **Data:** schema 14 adds `wishes`. It is in the JSON export and the backup. The rules are in `lib/domain/buy_check.dart`.
+
+### Decisions
+- **Reminders use our own Swift channel,** not a package. The existing channels are each a small handler in `AppDelegate.swift`; this one is the same and needs three calls to Apple's framework. A package would add a dependency and time zone data.
+- A want is slept on once. On the list since an earlier day, it skips that rule, or it would never get another answer.
+- Remind me uses the day in the answer. Not now, a Wait without a date and Go ahead have none, so the user picks one.
+- With no salary the check offers to set it. A savings account is told to change to a salary account.
+- The `wish` line also has `received_at`, which the spec's line did not, or the same product could never be shared twice.
+- The share sheet now takes a bare link too, as a shop's page often shares nothing else. Paisa therefore appears in the share sheet of any web page.
+- An account with something on its waiting list can be archived but not deleted, as with bills.
+- Left for Phase 29: "Make it a goal", "Move to goal" and the "would delay" answer.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 630 passed, 3 skipped, as they need the private Quanto file.
+- Each rule on both sides of its limit, by hand: 50,000 salary, 5,000 spent, 10,000 of rent to pay, so 35,000 is safe. 35,000 fits and one paisa more is Not now. With 5,500 left of a 7,000 limit: 5,500 fits, 5,500.01 and 7,000 wait until the salary day, 7,000.01 waits with no date. 8,750 is a quarter, and 8,749.99 is not. 2,000 is slept on, and 1,999.99 is not.
+- Checking changes no entry and no figure. Only `lib/data/nav_download.dart` can go online, as before, which a test checks.
+- `test/fixtures/schema_13.sql` and what the Phase 26 build showed for it, its three trips included, were recorded before any change. After the upgrade every amount is the same, for both accounts. Backups from schema 5 to 13 restore.
+- Swift: 8 tests passed on an iOS simulator. The app builds for the simulator and, unsigned, as a release for the phone, with the Share Extension.
+- **Run on a simulator** (iPhone 18 Pro, iOS 27.2) with invented data: the link; the check, Set salary and Remind me with iOS's question; the reminder, which iOS held for the right day and time; tapping a notification with Paisa closed, which opened the item (a simulated one with the same content, not the scheduled one going off); the App Shortcut from the Shortcuts app with Paisa closed; and a product, a bank message and a bare link through the share sheet, each arriving as it should.
+- Rendered with invented data: Budget, Plan, the waiting list, the fields and four answers, in light and dark, iPhone 15 and SE, and at 1.35x text on the SE. No overflow. Emoji are drawn as boxes in these renders.
+- **Not run on a phone.** Not tried anywhere: Back Tap, Siri, a reminder going off by itself, notifications refused in iOS (only in a widget test), sharing from a real shop's app, and quick add from Shortcuts, whose line a Swift test covers.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure is as before; Budget has a new row, "Should I buy it?".
+2. Check something small, something over ₹2,000 and something larger than what is safe to spend. The figures agree with Budget.
+3. Tap Remind me on one and allow notifications. The next morning at nine the reminder comes, and a tap opens it.
+4. Buy one: the add sheet is filled in. Close it once without saving: the item is still there.
+5. Share a product from a shop's app or page → Paisa → Something to buy. It is on the waiting list, without a price.
+6. Share a bank SMS → Bank message: it still becomes an entry.
+7. Settings → Accessibility → Touch → Back Tap: pick the shortcut "Should I buy it?".
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`6998542`, schema 14), in place with `devicectl`, after a new backup by Rupesh. The phone was locked, so Rupesh opened it, and confirmed the same day that the figures are correct after the upgrade. The data was not read or copied. Rupesh then confirmed that the reminder and the share sheet work. Not yet confirmed on the phone: Back Tap. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
+- If Buy adds an expense by hand and its bank SMS comes later, there are two entries, as with any expense typed in (backlog).
+- While a trip runs, the check does not know that the purchase would join it, so it is too strict then (backlog).
+- Phase 26's trip joined by a real bank message, Phase 25's bill paid by one, and Phase 19's own checks are still open (below).
+
+## Phase 26: Trips and events (2026-12-31)
+
+Status: built on branch `phase-26-trips` (from `phase-25-bills`), not merged or pushed. SPEC 5.30. On the iPhone since 2026-12-31.
+
+### What was built
+- **Trips and events** on the Plan page: + → Trip or event, with name, emoji, colour, budget, dates, who pays, and the two switches. A new one offers the expenses already dated on its days.
+- **Joining:** a new expense on its days joins by itself from a bank message, quick add or the add sheet, from any account. The add/edit sheet has a trip chip, and Activity shows the emoji.
+- **Its own page:** left and a day, money left against an even pace, each day, where it went, entries by day with a one-tap Take out, and a summary once it has ended. Deleting keeps its expenses. Both have Undo.
+- **Set aside and safe to spend** include it, shared out over a salary day. **Limits** leave it out, with "₹X on trips" on Budget, Summary and the Analytics pie.
+- **Exports:** JSON, a Trip column in Excel, and the AI report. CSV is unchanged.
+- **Data:** schema 13 adds `events`, and `event_id` and `event_auto` to `transactions`. The sums are in `lib/domain/events.dart`.
+
+### Decisions
+- `event_auto` was not in the spec's table. The page has to say how many expenses joined by themselves, and nothing else records it.
+- Settings → Bills and loans is now "Bills, loans and trips", as it is the only way to add the first one.
+- "By itself" goes by the expense's own date, so a message that arrives after the trip still joins. An imported CSV does not join.
+- An expense that joined by itself leaves the trip if it is linked to a bill later, or that money would leave set aside twice. One put there by hand stays.
+- A trip that a savings account pays for is listed on every salary account's Plan page, with the account's name.
+- Safe to spend also shows while a trip is planned without any bill, and goes again once it has ended.
+- Excel's Summary has an extra "On trips" column in months with such spending, or Remaining would not add up.
+- Bars show payments only. Refunds have their own line and count in what was spent and left.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 601 passed, 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_12.sql` and what the Phase 25 build showed for it were recorded before any change, with bills paid, skipped and archived, and a transfer and a purchase that each hold a bill's payment. After the upgrade every amount is the same, for both accounts. Backups from schema 5 to 12 restore.
+- Worked by hand: ₹40,000 for 25 January to 3 February with a salary day of 28. In January 3 of 10 days, ₹12,000, less ₹6,000 of tickets: ₹6,000 set aside. From 28 January, ₹26,500 less ₹2,000: ₹24,500.
+- Spending ₹6,000 and then ₹4,000 of a ₹10,000 trip leaves safe to spend at ₹35,000; ₹250 more takes ₹250 off it.
+- Rendered with invented data: Activity, Budget, Summary, Analytics, Plan, the trip page, its sheets and the edit sheet, in light and dark, iPhone 15 and SE, and at 1.35x text on the SE. No overflow. Emoji are drawn as boxes in these renders. Not run on a simulator or phone.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure and tab is as before; Settings has "Bills, loans and trips".
+2. Add a short trip that includes today. Safe to spend drops by its budget, less what was already spent on it.
+3. When the next bank SMS arrives, the expense has the trip's emoji on Activity, and safe to spend has not moved.
+4. Take it out on the trip's page, then Undo. Then clear and set the trip chip in its edit sheet.
+5. Give a category a limit and spend on the trip in it: Budget says "₹X on trips" and what is left of the limit stays.
+6. Delete the trip: its expenses are still on Activity. Undo brings it back.
+7. Look at both charts and the emoji on the phone.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`2d2333e`, schema 13), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked the figures the same day and confirmed they are all correct, then that the phase works correctly. They did not say whether a real bank message has joined a trip yet. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
+- With no salary account at all, there is no Plan page and so no way to add a trip (backlog).
+- Phase 25's bank message paying a bill, and Phase 19's own checks, are still open (below).
+
+## Phase 25: Bills and safe to spend (2026-12-31)
+
+Status: built on branch `phase-25-bills` (from `phase-25-31-spec`), not merged or pushed. SPEC 5.29. On the iPhone since 2026-12-31.
+
+### What was built
+- **Bills and loans** in Settings → Bills and loans: name, emoji, amount or estimate, due day, start, category, account, instalments left. Archive once paid, delete before that.
+- **Plan page**, from there or from Budget's Set aside card. The circle on a bill adds its expense, links one already in Paisa, or skips the month; on a paid one it opens the expense or takes the link back.
+- **Budget** ring in three parts with a legend, the daily amount, and the Set aside card. **Activity** has one line under the total.
+- **Bank messages** pay a bill by themselves when payee and amount fit. Otherwise Paisa asks, on Activity and in Settings → Possible bill payments.
+- **Exports:** both tables in JSON, set aside and safe to spend in Excel's Summary for the current month, the bills in the AI report without payees.
+- **Data:** schema 12 adds `bills` and `bill_payments` and changes no other table. The sums are in `lib/domain/bills.dart` and `safe_to_spend.dart`.
+
+### Decisions
+- The first bill is added from Settings, as Budget must look as before until there is one.
+- A hand-typed payment and its bank message join by themselves only when their amounts are equal and they are within 7 days. With different amounts Paisa asks, as joining would hide a second payment. Yes keeps the typed amount.
+- A bill that varies with no known payee is never asked about: every payment would fit. Link its first payment by hand.
+- Not this bill forgets the payee if only that payment had taught it.
+- A new due day does not bring back a month from before the change.
+- The payments still to ask about are ids in the `settings` table, so the tables stay as in SPEC 3.2.
+- Bills can be added to salary accounts only.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 554 passed, 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_11.sql` was recorded from the Phase 19 build before any change. After the upgrade every amount on every tab is the same, for both accounts. Backups from schema 5 to 11 restore.
+- January 2027 worked by hand: salary 1,00,000, spent 12,345.67, moved out 10,000, bills 32,500, 20 days: 45,154.33 safe, 2,257 a day. Paying the rent leaves it unchanged.
+- Rendered with invented data: Activity, Budget, Plan and the Add bill sheet in light and dark, iPhone 15 and SE, normal and 1.35x text. No overflow. Not run on a simulator or phone.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure and tab is as before; Settings has a new Bills and loans row.
+2. Add the rent. Budget and Activity show safe to spend; check one month by hand.
+3. When a bill's bank SMS arrives, answer Yes to "Did this pay a bill?". The next month links by itself.
+4. Pay a bill with its circle before its SMS arrives: one entry afterwards, or a question.
+5. Delete a paid bill's expense on Activity, then Undo.
+6. Leave Paisa open overnight and return to it: the daily amount is the new day's.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-31 (`634b549`, schema 12), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh checked it the same day and confirmed it shows correctly. Not yet seen on the phone: a real bank message paying a bill. The profiles were not renewed and expire on 2027-01-06 at 00:45 IST.
+- The payee is matched to the letter apart from case and punctuation. If a bank writes one payee in two ways, Paisa asks each time.
+- Phase 19's own checks on the phone are still open (below).
+
+## Planning: phases 25 to 31 (2026-12-31)
+
+Documents only, on branch `phase-25-31-spec` (from `phase-19-email-alerts`), not merged or pushed. No code changed and nothing to verify on the device.
+
+- **Added to SPEC:** bills and safe to spend (5.29), trips and events (5.30), Should I buy it? (5.31), new widgets (5.32), goals (5.33), forecast and category suggestions (5.34), insights (5.35), with their tables, shared-file fields and acceptance checks.
+- **Order:** 25 to 31 come before 22, so that their tables get permanent ids once.
+- **Decided while writing, for Rupesh to check:** nothing changes on screen until a first bill is added; a bill is linked by itself only when payee and amount both fit; a trip takes expenses from any account; bank messages get a suggested category but stay uncategorised until a tap; insights never say what or how much to invest.
+- **Open:** Phase 19 still waits for its checks on the phone and a real HDFC email. How reminders are sent (SPEC 8).
+
+
+## Phase 19: Email alerts (2026-12-30)
+
+Status: built on branch `phase-19-email-alerts`, not merged or pushed. SPEC 5.24. **Not on the iPhone, which has Phase 18 (schema 10).** No real HDFC email has been seen, so **no email wording is confirmed.**
+
+### What was built
+- **Unparsed is read again** by itself after an update with a new format, and with Read again. A message keeps its own date and time. If its payment looks typed in by hand, Paisa asks first.
+- **Emails as text:** tags, entities, invisible characters, greeting and footer are tolerated. A message is cut at 65,536 characters, between words. Every pattern part has a limit.
+- **One payment by SMS and email is one entry**, in either order, also when the first was edited, deleted, or marked as a transfer or an investment. Without a shared reference both stay and Paisa asks, on Activity and in Settings → Possible duplicates.
+- **Three HDFC email formats, all UNCONFIRMED** (`lib/domain/parser/templates/hdfc_email.dart`): UPI debit in two wordings and UPI credit, as read by another open-source project in 2026. They match to the letter; anything else goes to Unparsed whole.
+- **Setup steps** in Settings for bank SMS and bank emails. The `Ingest bank message` action has a Kind, SMS or Email. The existing SMS automation should need no change, as SMS is the default.
+- **Data:** schema 11 adds nine columns to `ingest_log`, filled from the text of existing rows, and changes no other table. Backups from schema 5 to 10 restore.
+
+### Decisions
+- What the messages said is compared, not their entries. Before, an entry whose amount was edited, or that was deleted, would have come back with its email.
+- "Within a short time" (5.24) is the same date in both messages, as an email can arrive hours late.
+- A message like an entry the user deleted is held back until they say, not added.
+- An email that names no tracked sender is kept in Unparsed. Before, any such message was dropped without its text; an SMS still is.
+- A line up to a minute older than the last one is read. Two automations at once could otherwise lose one.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 516 passed, 3 skipped, as they need the private Quanto file.
+- `test/fixtures/schema_10.sql` and what the Phase 18 build showed for it were recorded before any change. After the upgrade every amount is the same, for both accounts.
+- Swift: 5 tests passed on an iOS simulator, with the intent built. The action was not run from Shortcuts.
+- Hostile 64 KB texts against every pattern: each under a second.
+- Rendered with invented data: every changed screen in light and dark, iPhone SE and 15, normal and 1.35x text. No overflow.
+
+### What to verify on the device
+1. Back up first (Settings → Backup), then install in place. Every figure is as before, except for messages that were waiting in Unparsed: they are added, or asked about if you typed them in.
+2. Settings → Unparsed messages: the UPI credit from October is gone, or is asked about.
+3. The next bank SMS still arrives with the automation as it is.
+4. Set up the email automation from Settings → Set up bank emails. Note any step whose wording differs on the phone.
+5. After the next HDFC email, open Paisa: it is an entry, or it is in Unparsed with its whole text. If neither, the automation handed over nothing usable.
+6. A payment with both an SMS and an email is one entry.
+7. If the email automation ran before this install, check Unparsed for those emails.
+
+### Open issues
+- Installed on the iPhone 15 on 2026-12-30 (`b8cf3bc`, schema 11), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. The SMS automation with the new Kind setting, the email automation and the figures are for Rupesh to check. The profiles were renewed and expire on 2027-01-06 at 00:45 IST.
+- **Waiting for real samples:** one debit and one credit email from HDFC, with the details changed. To correct a format, change its sentence in `hdfc_email.dart` and its sample in `test/hdfc_email_test.dart`; waiting emails are then read again by themselves.
+- Apple does not say what the Email automation hands over, or whether it runs on a locked iPhone. Only the phone can show it (SPEC 5.24).
+- Emails the Phase 18 app reads before this install are kept only if they contain "HDFC Bank".
+- Emails that are not payments stay in Unparsed, with no way to remove them (backlog).
+- The bank's own notice about the SMS change has not been seen.
+
 ## Phase 18: Automatic prices (2026-12-29)
 
 Status: built on branch `phase-18-prices` (from Phase 17), not merged or pushed. SPEC 5.23. **Not on the iPhone, which has Phase 17 (schema 9).**

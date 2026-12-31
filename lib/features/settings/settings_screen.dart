@@ -10,7 +10,9 @@ import '../../data/database.dart';
 import '../../data/price_updates.dart';
 import '../../data/providers.dart';
 import '../../domain/models.dart';
+import '../bills/plan_screen.dart';
 import '../budgets/manage_categories_screen.dart';
+import '../ingest/messages_screen.dart';
 import '../investments/prices_screen.dart';
 import 'data_section.dart';
 import '../../app/glass.dart';
@@ -37,8 +39,44 @@ const _quickAddSteps =
     'The Action button works the same way.\n\n'
     'Entries appear in Activity the next time you open Paisa.';
 
+// SPEC 5.24. Apple renamed these screens in iOS 27, so both ways are given.
+const _newAutomation =
+    'On iOS 26: Shortcuts → Automation → +.\n'
+    'On iOS 27: Shortcuts → + for a new shortcut → Edit → Automation.';
+const _runByItself =
+    'Let it run without asking. On iOS 26 pick Run Immediately if it is '
+    'offered. On iOS 27: the shortcut\'s info button → Privacy → Allow '
+    'Running When Locked.';
+const _smsSteps =
+    'Paisa cannot read your messages. An automation in Apple\'s Shortcuts app '
+    'hands it each SMS from the bank.\n\n'
+    '1. $_newAutomation\n'
+    '2. Pick Message. Under Message Contains, type HDFC Bank.\n'
+    '3. $_runByItself\n'
+    '4. Add the action "Ingest bank message". Set Message to Shortcut Input '
+    'and Kind to SMS.\n\n'
+    'Payments appear the next time you open Paisa.';
+const _emailSteps =
+    'Banks may stop sending an SMS for small payments. An automation in '
+    'Apple\'s Shortcuts app hands Paisa their emails too. Paisa never signs in '
+    'to your mail.\n\n'
+    'First, the account these emails go to must be in Apple\'s Mail app: '
+    'Settings → Apps → Mail → Mail Accounts.\n\n'
+    '1. $_newAutomation\n'
+    '2. Pick Email. Under Sender, add the address the bank\'s alerts come '
+    'from, copied from one of them.\n'
+    '3. $_runByItself\n'
+    '4. Add the action "Ingest bank message". Set Message to Shortcut Input '
+    'and Kind to Email.\n\n'
+    'A payment told by both SMS and email is one entry. If Paisa cannot tell, '
+    'it asks you. An email it cannot read waits in Unparsed messages.\n\n'
+    'An email can arrive later than an SMS: Mail decides when to fetch it.';
+
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
+
+  void _openMessages(BuildContext context) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => const MessagesScreen()));
 
   // Back to the current period, as a month picked under the old rule means
   // different dates under the new one.
@@ -110,6 +148,12 @@ class SettingsScreen extends ConsumerWidget {
     final salaryDay = ref.watch(salaryDayProvider).value;
     final mode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
     final data = DataActions(context, ref);
+    // Bills belong to a salary account: the one the tabs show, or the first.
+    final billAccount = account?.kind == AccountKind.salary
+        ? account
+        : (ref.watch(accountsProvider).value ?? const <Account>[])
+              .where((a) => a.kind == AccountKind.salary && !a.isArchived)
+              .firstOrNull;
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
@@ -171,6 +215,13 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+              // Budget has a way in only once something is planned.
+              if (billAccount != null)
+                _Row(
+                  icon: Icons.receipt_outlined,
+                  title: 'Bills, loans and trips',
+                  onTap: () => openPlan(context, billAccount.id),
+                ),
             ],
           ),
           const _SectionTitle('Investments'),
@@ -212,33 +263,51 @@ class SettingsScreen extends ConsumerWidget {
                 title: 'Imported messages',
                 value: '$imported',
               ),
+              if (ref.watch(questionsProvider).value case final asked?
+                  when asked.isNotEmpty)
+                _Row(
+                  icon: Icons.help_outline,
+                  title: 'Possible duplicates',
+                  value: '${asked.length}',
+                  onTap: () => _openMessages(context),
+                ),
+              if (ref.watch(billQuestionsProvider).value case final asked?
+                  when asked.isNotEmpty)
+                _Row(
+                  icon: Icons.help_outline,
+                  title: 'Possible bill payments',
+                  value: '${asked.length}',
+                  onTap: () => _openMessages(context),
+                ),
               _Row(
                 icon: Icons.sms_failed_outlined,
                 title: 'Unparsed messages',
                 value: '${failed.length}',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const _UnparsedScreen(),
+                onTap: () => _openMessages(context),
+              ),
+              for (final (icon, title, steps) in const [
+                (Icons.sms_outlined, 'Set up bank SMS', _smsSteps),
+                (Icons.mail_outline, 'Set up bank emails', _emailSteps),
+                (Icons.bolt_outlined, 'Quick add', _quickAddSteps),
+              ])
+                _Row(
+                  icon: icon,
+                  title: title,
+                  onTap: () => showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      scrollable: true,
+                      title: Text(title),
+                      content: Text(steps),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text('Done'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              _Row(
-                icon: Icons.bolt_outlined,
-                title: 'Quick add',
-                onTap: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Quick add'),
-                    content: const Text(_quickAddSteps),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Done'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ],
           ),
           Padding(
@@ -454,26 +523,6 @@ class _AddSenderDialogState extends State<_AddSenderDialog> {
         ),
         FilledButton(onPressed: _save, child: const Text('Add')),
       ],
-    );
-  }
-}
-
-class _UnparsedScreen extends ConsumerWidget {
-  const _UnparsedScreen();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final failed = ref.watch(failedMessagesProvider).value ?? const [];
-    return Scaffold(
-      appBar: AppBar(title: const Text('Unparsed messages')),
-      body: failed.isEmpty
-          ? const Center(child: Text('No unparsed messages'))
-          : ListView(
-              children: [
-                for (final message in failed)
-                  ListTile(title: SelectableText(message.rawText ?? '')),
-              ],
-            ),
     );
   }
 }

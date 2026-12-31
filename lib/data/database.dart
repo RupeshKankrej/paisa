@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 
 import '../core/period.dart';
 import '../domain/accounts.dart';
+import '../domain/bills.dart';
 import '../domain/categories.dart';
 import '../domain/fund_prices.dart';
 import '../domain/holdings.dart';
@@ -119,7 +120,52 @@ extension FetchedPrice on HoldingPrice {
 
 TransactionRow? _heldRow(String? json) => json == null
     ? null
-    : TransactionRow.fromJson(jsonDecode(json) as Map<String, dynamic>);
+    : TransactionRow.fromJson({
+        'eventAuto': false, // not in one held since before schema 13
+        ...jsonDecode(json) as Map<String, dynamic>,
+      });
+
+const _heldPaymentKey = 'billPayment';
+
+/// [row] as a transfer or trade holds it, with the bill it paid, to link it
+/// again if it is put back.
+String _held(TransactionRow row, BillPayment? payment) => jsonEncode({
+  ...row.toJson(),
+  if (payment != null) _heldPaymentKey: payment.toJson(),
+});
+
+BillPayment? _heldPayment(String? json) =>
+    switch (json == null ? null : (jsonDecode(json) as Map)[_heldPaymentKey]) {
+      final Map<String, dynamic> payment => BillPayment.fromJson(payment),
+      _ => null,
+    };
+
+const _noEvent = TransactionsCompanion(
+  eventId: Value(null),
+  eventAuto: Value(false),
+);
+
+/// The one of [events] that adds expenses by itself on any day from [start] to
+/// [end]. No two such overlap.
+Event? autoEventIn(
+  Iterable<Event> events,
+  DateTime start,
+  DateTime end, {
+  int? except,
+}) => events
+    .where(
+      (e) =>
+          e.autoAdd &&
+          e.id != except &&
+          !dayOnly(e.startsOn).isAfter(dayOnly(end)) &&
+          !dayOnly(e.endsOn).isBefore(dayOnly(start)),
+    )
+    .firstOrNull;
+
+extension EventDays on Event {
+  bool runsOn(DateTime at) =>
+      !dayOnly(startsOn).isAfter(at) && !dayOnly(at).isAfter(dayOnly(endsOn));
+}
 
 extension TradeRow on Trade {
   TransactionRow? get row => _heldRow(message);
@@ -150,6 +196,11 @@ typedef DeletedHolding = ({
 extension RowEffect on TransactionRow {
   /// What it adds to its account's balance.
   int get effect => type == TransactionType.credit ? amountPaise : -amountPaise;
+
+  /// Who its bank message says was paid; null for one typed in.
+  String? get bankPayee => rawText == null || bank == null
+      ? null
+      : parseMessage(rawText!, bank!)?.counterparty;
 }
 
 extension TransferRows on Transfer {
@@ -172,6 +223,22 @@ TradeType tradeTypeOf(TransactionRow row) =>
 
 /// How far apart a transfer's two messages can be, or a trade and its message.
 const _transferWindow = Duration(days: 2);
+
+/// Wider, as an entry typed in for a message that was not read is often dated
+/// the day it was typed.
+const typedWindow = Duration(days: 7);
+
+extension MessageFacts on ParsedMessage {
+  /// For the ingest log.
+  IngestLogCompanion facts(Bank bank) => IngestLogCompanion(
+    refNo: Value(refNo),
+    type: Value(type),
+    amountPaise: Value(amountPaise),
+    paidOn: Value(date),
+    accountLast4: Value(accountLast4),
+    bank: Value(bank),
+  );
+}
 
 // COALESCE because SQLite treats NULLs as distinct: allows one default row only.
 @TableIndex.sql(
@@ -196,6 +263,22 @@ class Salary extends Table {
   IntColumn get amountPaise => integer()();
 }
 
+/// A trip or anything else with dates and a budget (SPEC 5.30). What it spent
+/// is worked out from its transactions and never stored.
+class Events extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().references(Accounts, #id)();
+  TextColumn get name => text()();
+  TextColumn get emoji => text()();
+  IntColumn get color => integer()(); // ARGB
+  IntColumn get budgetPaise => integer()();
+  // Its first and last day, both at midday: abroad that is still the same day.
+  DateTimeColumn get startsOn => dateTime()();
+  DateTimeColumn get endsOn => dateTime()();
+  BoolColumn get autoAdd => boolean().withDefault(const Constant(true))();
+  BoolColumn get outsideLimits => boolean().withDefault(const Constant(true))();
+}
+
 @DataClassName('TransactionRow')
 class Transactions extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -212,8 +295,63 @@ class Transactions extends Table {
   TextColumn get note => text().nullable()();
   TextColumn get rawText => text().nullable()();
   IntColumn get accountId => integer().nullable().references(Accounts, #id)();
+  IntColumn get eventId => integer().nullable().references(Events, #id)();
+  // Whether it joined the event by itself, not by the user's hand.
+  BoolColumn get eventAuto => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// A monthly bill, or a loan when it has instalments (SPEC 5.29).
+class Bills extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().references(Accounts, #id)();
+  TextColumn get name => text()();
+  TextColumn get emoji => text()();
+  IntColumn get categoryId =>
+      integer().nullable().references(Categories, #id)();
+  IntColumn get amountPaise => integer()(); // an estimate when it varies
+  BoolColumn get amountVaries => boolean().withDefault(const Constant(false))();
+  IntColumn get dueDay => integer()();
+  DateTimeColumn get startsOn => dateTime()();
+  IntColumn get instalments => integer().nullable()();
+  TextColumn get payee => text().nullable()(); // as its bank messages name it
+  BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
+}
+
+/// One month of a bill that is settled: paid by a transaction, or skipped when
+/// there is none.
+class BillPayments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get billId => integer().references(Bills, #id)();
+  TextColumn get dueMonth => text()();
+  IntColumn get transactionId =>
+      integer().nullable().references(Transactions, #id)();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {billId, dueMonth},
+    {transactionId},
+  ];
+}
+
+/// Something the user thinks of buying (SPEC 5.31). In no total anywhere.
+@DataClassName('Wish')
+class Wishes extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().references(Accounts, #id)();
+  TextColumn get name => text()();
+  TextColumn get emoji => text()();
+  IntColumn get pricePaise => integer()(); // 0 until typed, for a shared one
+  IntColumn get categoryId =>
+      integer().nullable().references(Categories, #id)();
+  BoolColumn get isNeed => boolean().withDefault(const Constant(false))();
+  TextColumn get state =>
+      textEnum<WishState>().withDefault(const Constant('waiting'))();
+  // The day Paisa asks again, at midday as an event's days are.
+  DateTimeColumn get askOn => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get decidedAt => dateTime().nullable()();
 }
 
 @DataClassName('IngestLogRow')
@@ -225,6 +363,24 @@ class IngestLog extends Table {
   TextColumn get refNo => text().nullable()();
   // Failed messages have no transaction, and SPEC 5.1 must still show their text.
   TextColumn get rawText => text().nullable()();
+
+  // Null for messages from before schema 11; a failed one is then dated by
+  // [ingestedAt].
+  DateTimeColumn get receivedAt => dateTime().nullable()();
+  TextColumn get source => textEnum<TransactionSource>().nullable()();
+
+  // What the message said, whatever became of its row since: an edited or
+  // deleted entry must still be known when its payment arrives again.
+  TextColumn get type => textEnum<TransactionType>().nullable()();
+  IntColumn get amountPaise => integer().nullable()();
+  DateTimeColumn get paidOn => dateTime().nullable()();
+  TextColumn get accountLast4 => text().nullable()();
+  TextColumn get bank => textEnum<Bank>().nullable()();
+
+  // Another line of this log: the message this one repeats, and the one the
+  // user is asked about (SPEC 5.24).
+  IntColumn get sameAs => integer().nullable()();
+  IntColumn get askAbout => integer().nullable()();
 }
 
 @DriftDatabase(
@@ -234,12 +390,16 @@ class IngestLog extends Table {
     Accounts,
     Budgets,
     Salary,
+    Events,
     Transactions,
     BalancePoints,
     Transfers,
     Holdings,
     Trades,
     HoldingPrices,
+    Bills,
+    BillPayments,
+    Wishes,
     IngestLog,
     Settings,
   ],
@@ -249,7 +409,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -269,6 +429,11 @@ class AppDatabase extends _$AppDatabase {
         // First, as later steps read transactions with every current column.
         await m.createTable(accounts);
         await m.addColumn(transactions, transactions.accountId);
+      }
+      if (from < 13) {
+        await m.createTable(events);
+        await m.addColumn(transactions, transactions.eventId);
+        await m.addColumn(transactions, transactions.eventAuto);
       }
       if (from < 2) {
         await m.createTable(settings);
@@ -323,9 +488,46 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(holdings, holdings.codeName);
         await m.addColumn(holdingPrices, holdingPrices.fetchedCode);
       }
+      if (from < 11) await _rememberPayments(m);
+      if (from < 12) {
+        await m.createTable(bills);
+        await m.createTable(billPayments);
+      }
+      if (from < 14) await m.createTable(wishes);
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
+
+  /// SPEC 5.24: the log learns what each message said, read from the text of
+  /// the row it made. Only the log changes.
+  Future<void> _rememberPayments(Migrator m) async {
+    for (final column in <GeneratedColumn>[
+      ingestLog.receivedAt,
+      ingestLog.source,
+      ingestLog.type,
+      ingestLog.amountPaise,
+      ingestLog.paidOn,
+      ingestLog.accountLast4,
+      ingestLog.bank,
+      ingestLog.sameAs,
+      ingestLog.askAbout,
+    ]) {
+      await m.addColumn(ingestLog, column);
+    }
+    for (final row in [
+      ...await select(transactions).get(),
+      ...await heldRows(),
+    ]) {
+      final (text, bank) = (row.rawText, row.bank);
+      if (text == null || bank == null) continue;
+      final parsed = parseMessage(text, bank);
+      if (parsed == null) continue;
+      await (update(ingestLog)..where(
+            (l) => l.fingerprint.equals(fingerprintOf(normaliseMessage(text))),
+          ))
+          .write(parsed.facts(bank).copyWith(source: Value(row.source)));
+    }
+  }
 
   /// SPEC 5.20: one salary account, the default, holding every existing row, with
   /// the last 4 digits most of them carry.
@@ -400,7 +602,7 @@ class AppDatabase extends _$AppDatabase {
             ))
             .get();
     for (final row in rows) {
-      final parsed = parseMessage(normaliseMessage(row.rawText!), row.bank!);
+      final parsed = parseMessage(row.rawText!, row.bank!);
       if (parsed?.counterparty != row.counterparty) continue;
       await (update(transactions)..where((t) => t.id.equals(row.id))).write(
         TransactionsCompanion(
@@ -478,7 +680,8 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// A row that names no account goes to the default one (SPEC 5.20).
-  Future<void> addTransaction(TransactionsCompanion row) async =>
+  /// Returns its id.
+  Future<int> addTransaction(TransactionsCompanion row) async =>
       into(transactions).insert(
         row.accountId.present
             ? row
@@ -486,16 +689,282 @@ class AppDatabase extends _$AppDatabase {
       );
 
   Future<void> updateTransaction(int id, TransactionsCompanion changes) =>
-      (update(transactions)..where((t) => t.id.equals(id))).write(
-        changes.copyWith(updatedAt: Value(DateTime.now())),
+      transaction(() async {
+        await (update(transactions)..where((t) => t.id.equals(id))).write(
+          changes.copyWith(updatedAt: Value(DateTime.now())),
+        );
+        // Income pays no bill.
+        if (changes.type.present &&
+            changes.type.value == TransactionType.credit) {
+          await _dropPayment(id);
+        }
+      });
+
+  /// ingest_log is left alone, so a deleted SMS is not imported again. A bill it
+  /// paid is unpaid again; that payment is returned, for
+  /// [restoreTransaction].
+  Future<BillPayment?> deleteTransaction(int id) => transaction(() async {
+    final payment = await _dropPayment(id);
+    await (delete(transactions)..where((t) => t.id.equals(id))).go();
+    return payment;
+  });
+
+  Future<void> restoreTransaction(TransactionRow row, [BillPayment? payment]) =>
+      transaction(() async {
+        await into(transactions).insert(await _inKnownEvent(row));
+        if (payment != null) await relinkPayment(payment, row.id);
+      });
+
+  Stream<List<Bill>> watchBills() =>
+      (select(bills)..orderBy([(b) => OrderingTerm(expression: b.id)])).watch();
+
+  Stream<List<BillPayment>> watchBillPayments() => (select(
+    billPayments,
+  )..orderBy([(p) => OrderingTerm(expression: p.id)])).watch();
+
+  /// Adds a bill, or changes [existing]. What was paid stays as it was.
+  Future<void> saveBill(BillsCompanion row, {Bill? existing}) =>
+      existing == null
+      ? into(bills).insert(row)
+      : (update(bills)..where((b) => b.id.equals(existing.id))).write(row);
+
+  Future<void> setBillArchived(int id, bool archived) =>
+      (update(bills)..where((b) => b.id.equals(id))).write(
+        BillsCompanion(isArchived: Value(archived)),
       );
 
-  /// ingest_log is left alone, so a deleted SMS is not imported again.
-  Future<void> deleteTransaction(int id) =>
-      (delete(transactions)..where((t) => t.id.equals(id))).go();
+  /// Only for a bill that was never paid; the foreign key refuses others.
+  Future<void> deleteBill(int id) => transaction(() async {
+    await (delete(
+      billPayments,
+    )..where((p) => p.billId.equals(id) & p.transactionId.isNull())).go();
+    await (delete(bills)..where((b) => b.id.equals(id))).go();
+  });
 
-  Future<void> restoreTransaction(TransactionRow row) =>
-      into(transactions).insert(row);
+  /// Pays a month of a bill with a transaction. Nothing changes when either is
+  /// already taken. [byUser] also learns the payee, if none is known.
+  Future<void> linkPayment(
+    int bill,
+    String month,
+    int transactionId, {
+    required bool byUser,
+  }) => transaction(() async {
+    await into(billPayments).insert(
+      BillPaymentsCompanion.insert(
+        billId: bill,
+        dueMonth: month,
+        transactionId: Value(transactionId),
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+    if (await paymentBy(transactionId) != null) {
+      // Set aside as a bill already, so no trip's budget pays for it too.
+      await (update(transactions)..where(
+            (t) => t.id.equals(transactionId) & t.eventAuto.equals(true),
+          ))
+          .write(_noEvent);
+    }
+    if (byUser) await _learnPayee(transactionId);
+  });
+
+  Future<void> skipBill(int bill, String month) => into(billPayments).insert(
+    BillPaymentsCompanion.insert(billId: bill, dueMonth: month),
+    mode: InsertMode.insertOrIgnore,
+  );
+
+  /// Makes the month unpaid and keeps the expense. A payee known only from this
+  /// payment is forgotten with it.
+  Future<void> unlinkPayment(BillPayment payment) => transaction(() async {
+    await (delete(billPayments)..where((p) => p.id.equals(payment.id))).go();
+    final party = await _payeeOf(payment.transactionId);
+    final bill = await (select(
+      bills,
+    )..where((b) => b.id.equals(payment.billId))).getSingle();
+    if (!samePayee(party, bill.payee)) return;
+    for (final other in await (select(
+      billPayments,
+    )..where((p) => p.billId.equals(bill.id))).get()) {
+      if (samePayee(await _payeeOf(other.transactionId), bill.payee)) return;
+    }
+    await (update(bills)..where((b) => b.id.equals(bill.id))).write(
+      const BillsCompanion(payee: Value(null)),
+    );
+  });
+
+  /// Puts back a payment that went with its transaction, unless the bill is
+  /// gone or that month was settled since.
+  Future<void> relinkPayment(BillPayment payment, int transactionId) async {
+    final bill = await (select(
+      bills,
+    )..where((b) => b.id.equals(payment.billId))).getSingleOrNull();
+    if (bill == null) return;
+    await linkPayment(bill.id, payment.dueMonth, transactionId, byUser: false);
+  }
+
+  Future<BillPayment?> paymentBy(int transactionId) => (select(
+    billPayments,
+  )..where((p) => p.transactionId.equals(transactionId))).getSingleOrNull();
+
+  Future<BillPayment?> _dropPayment(int transactionId) async {
+    final payment = await paymentBy(transactionId);
+    if (payment != null) {
+      await (delete(billPayments)..where((p) => p.id.equals(payment.id))).go();
+    }
+    return payment;
+  }
+
+  Future<String?> _payeeOf(int? transactionId) async => transactionId == null
+      ? null
+      : (await (select(
+              transactions,
+            )..where((t) => t.id.equals(transactionId))).getSingleOrNull())
+            ?.bankPayee;
+
+  Future<void> _learnPayee(int transactionId) async {
+    final payment = await paymentBy(transactionId);
+    final party = await _payeeOf(transactionId);
+    if (payment == null || party == null) return;
+    await (update(bills)
+          ..where((b) => b.id.equals(payment.billId) & b.payee.isNull()))
+        .write(BillsCompanion(payee: Value(party)));
+  }
+
+  /// Gives an entry typed in by hand the bank message for it, and keeps what
+  /// was typed (SPEC 5.24). A bill it pays learns its payee.
+  Future<void> joinMessage(TransactionRow typed, TransactionRow message) =>
+      transaction(() async {
+        await (update(transactions)..where((t) => t.id.equals(typed.id))).write(
+          TransactionsCompanion(
+            rawText: Value(message.rawText),
+            bank: Value(message.bank),
+            accountLast4: Value(message.accountLast4),
+            refNo: Value(message.refNo),
+            note: (typed.note ?? '').isEmpty
+                ? Value(message.note)
+                : const Value.absent(),
+          ),
+        );
+        await _learnPayee(typed.id);
+      });
+
+  /// By their first day.
+  Stream<List<Event>> watchEvents() =>
+      (select(events)..orderBy([
+            (e) => OrderingTerm(expression: e.startsOn),
+            (e) => OrderingTerm(expression: e.id),
+          ]))
+          .watch();
+
+  /// Adds an event, or changes [existing], and returns its id. It is saved
+  /// without adding by itself where another one already does (SPEC 5.30).
+  Future<int> saveEvent(EventsCompanion row, {Event? existing}) =>
+      transaction(() async {
+        final (start, end) = (_midday(row.startsOn), _midday(row.endsOn));
+        final taken =
+            autoEventIn(
+              await select(events).get(),
+              start.value,
+              end.value,
+              except: existing?.id,
+            ) !=
+            null;
+        final saved = row.copyWith(
+          startsOn: start,
+          endsOn: end,
+          autoAdd: taken ? const Value(false) : row.autoAdd,
+        );
+        if (existing == null) return into(events).insert(saved);
+        await (update(
+          events,
+        )..where((e) => e.id.equals(existing.id))).write(saved);
+        return existing.id;
+      });
+
+  static Value<DateTime> _midday(Value<DateTime> day) =>
+      Value(DateTime(day.value.year, day.value.month, day.value.day, 12));
+
+  /// Keeps its expenses, unmarked. Returns them for [restoreEvent].
+  Future<List<TransactionRow>> deleteEvent(int id) => transaction(() async {
+    final rows = await (select(
+      transactions,
+    )..where((t) => t.eventId.equals(id))).get();
+    await (update(
+      transactions,
+    )..where((t) => t.eventId.equals(id))).write(_noEvent);
+    await (delete(events)..where((e) => e.id.equals(id))).go();
+    return rows;
+  });
+
+  /// Its [rows] join it again, unless they are gone or in another one since.
+  Future<void> restoreEvent(Event event, List<TransactionRow> rows) =>
+      transaction(() async {
+        final id = await saveEvent(event.toCompanion(false));
+        for (final row in rows) {
+          await _setEvent([row.id], id, auto: row.eventAuto);
+        }
+      });
+
+  /// Marks transactions that are in no event as [event]'s, by the user's hand.
+  Future<void> addToEvent(Iterable<int> ids, int event) =>
+      _setEvent(ids, event, auto: false);
+
+  Future<void> _setEvent(Iterable<int> ids, int event, {required bool auto}) =>
+      (update(
+        transactions,
+      )..where((t) => t.id.isIn(ids) & t.eventId.isNull())).write(
+        TransactionsCompanion(eventId: Value(event), eventAuto: Value(auto)),
+      );
+
+  Future<void> takeOutOfEvent(int id) =>
+      (update(transactions)..where((t) => t.id.equals(id))).write(_noEvent);
+
+  /// Puts back a row that was just taken out, as it was.
+  Future<void> putBackInEvent(TransactionRow row) =>
+      _setEvent([row.id], row.eventId!, auto: row.eventAuto);
+
+  /// Once, for a transaction just made: an expense joins the event that adds by
+  /// itself on its day, unless it pays a bill (SPEC 5.30). [id] may be held by
+  /// a transfer by now, and then nothing happens.
+  Future<void> joinEvent(int id) async {
+    final row = await (select(
+      transactions,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null ||
+        row.type != TransactionType.debit ||
+        await paymentBy(id) != null) {
+      return;
+    }
+    final at = row.occurredAt;
+    final event = autoEventIn(await select(events).get(), at, at);
+    if (event != null) await _setEvent([id], event.id, auto: true);
+  }
+
+  /// [row] without its event if that was deleted meanwhile.
+  Future<TransactionRow> _inKnownEvent(TransactionRow row) async {
+    final id = row.eventId;
+    if (id == null) return row;
+    final known = await (select(
+      events,
+    )..where((e) => e.id.equals(id))).getSingleOrNull();
+    return known != null
+        ? row
+        : row.copyWith(eventId: const Value(null), eventAuto: false);
+  }
+
+  /// The newest first.
+  Stream<List<Wish>> watchWishes() =>
+      (select(wishes)..orderBy([(w) => OrderingTerm.desc(w.id)])).watch();
+
+  /// Adds a wish, or changes [existing].
+  Future<void> saveWish(WishesCompanion row, {Wish? existing}) =>
+      existing == null
+      ? into(wishes).insert(row)
+      : (update(wishes)..where((w) => w.id.equals(existing.id))).write(row);
+
+  Future<void> deleteWish(int id) =>
+      (delete(wishes)..where((w) => w.id.equals(id))).go();
+
+  Future<void> restoreWish(Wish wish) => into(wishes).insert(wish);
 
   Stream<List<Transfer>> watchTransfers() => select(transfers).watch();
 
@@ -641,8 +1110,7 @@ class AppDatabase extends _$AppDatabase {
   });
 
   Future<void> _holdRow(int transfer, TransactionRow row) async {
-    await deleteTransaction(row.id);
-    final json = Value(jsonEncode(row.toJson()));
+    final json = Value(_held(row, await deleteTransaction(row.id)));
     await updateTransfer(
       transfer,
       row.type == TransactionType.debit
@@ -662,14 +1130,16 @@ class AppDatabase extends _$AppDatabase {
   /// side has now, and removes the transfer.
   Future<void> unmarkTransfer(Transfer transfer) => transaction(() async {
     await deleteTransfer(transfer.id);
-    await _putBack(transfer.fromRow, transfer.fromAccount);
-    await _putBack(transfer.toRow, transfer.toAccount);
+    await _putBack(transfer.fromMessage, transfer.fromAccount);
+    await _putBack(transfer.toMessage, transfer.toAccount);
   });
 
-  Future<void> _putBack(TransactionRow? row, int account) async {
-    if (row == null) return;
+  Future<void> _putBack(String? json, int account) async {
+    final held = _heldRow(json);
+    if (held == null) return;
+    final row = await _inKnownEvent(held);
     final known = {for (final c in await select(categories).get()) c.id};
-    await into(transactions).insert(
+    final id = await into(transactions).insert(
       row
           .toCompanion(false)
           .copyWith(
@@ -681,6 +1151,9 @@ class AppDatabase extends _$AppDatabase {
                 : const Value(null),
           ),
     );
+    if (_heldPayment(json) case final payment?) {
+      await relinkPayment(payment, id);
+    }
   }
 
   /// In the order they were added.
@@ -889,13 +1362,44 @@ class AppDatabase extends _$AppDatabase {
   Future<void> restorePrice(HoldingPrice price) =>
       into(holdingPrices).insert(price);
 
+  /// What the user typed in by hand for the payment in [row], a message not yet
+  /// added: a [TransactionRow], [Transfer] or [Trade], or null (SPEC 5.24).
+  Future<Object?> typedMatch(TransactionRow row) async {
+    // It joins this one by itself once it is added.
+    if (await _openTransfer(row, marked: true) != null) return null;
+    final rows =
+        (await (select(transactions)..where(
+                  (t) =>
+                      t.source.equalsValue(TransactionSource.manual) &
+                      t.rawText.isNull() &
+                      t.type.equalsValue(row.type) &
+                      t.amountPaise.equals(row.amountPaise) &
+                      t.accountId.equalsNullable(row.accountId),
+                ))
+                .get())
+            .where((t) => _gap(t.occurredAt, row.occurredAt) <= typedWindow)
+            .toList()
+          ..sort(
+            (a, b) => _gap(
+              a.occurredAt,
+              row.occurredAt,
+            ).compareTo(_gap(b.occurredAt, row.occurredAt)),
+          );
+    return rows.firstOrNull ??
+        await _openTransfer(row) ??
+        await tradeMatch(row);
+  }
+
   /// The purchase or sale typed in by hand that [row] is the message for: the
-  /// same amount and account, or none named, within two days.
-  Future<Trade?> tradeMatch(TransactionRow row, int holding) async {
+  /// same amount and account, or none named, within two days. Of any holding
+  /// when none is given.
+  Future<Trade?> tradeMatch(TransactionRow row, [int? holding]) async {
     final found =
         await (select(trades)..where(
               (t) =>
-                  t.holdingId.equals(holding) &
+                  (holding == null
+                      ? const Constant(true)
+                      : t.holdingId.equals(holding)) &
                   t.type.equalsValue(tradeTypeOf(row)) &
                   t.amountPaise.equals(row.amountPaise) &
                   t.message.isNull() &
@@ -925,8 +1429,7 @@ class AppDatabase extends _$AppDatabase {
     int units = 0,
     Trade? match,
   }) => transaction(() async {
-    await deleteTransaction(row.id);
-    final message = Value(jsonEncode(row.toJson()));
+    final message = Value(_held(row, await deleteTransaction(row.id)));
     await saveTrade(
       match != null
           ? TradesCompanion(accountId: Value(row.accountId), message: message)
@@ -946,7 +1449,7 @@ class AppDatabase extends _$AppDatabase {
   /// Puts back the row [trade] was marked from and removes the trade.
   Future<void> unmarkTrade(Trade trade) => transaction(() async {
     await deleteTrade(trade);
-    await _putBack(trade.row, trade.accountId!);
+    await _putBack(trade.message, trade.accountId!);
   });
 
   /// Null means calendar months (SPEC 5.11).
@@ -1101,6 +1604,12 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: Value(DateTime.now()),
       ),
     );
+    await (update(bills)..where((b) => b.categoryId.equals(id))).write(
+      const BillsCompanion(categoryId: Value(null)),
+    );
+    await (update(wishes)..where((w) => w.categoryId.equals(id))).write(
+      const WishesCompanion(categoryId: Value(null)),
+    );
     await (delete(budgets)..where((b) => b.categoryId.equals(id))).go();
     await (delete(categories)..where((c) => c.id.equals(id))).go();
     await _dropFromFilter(id);
@@ -1218,7 +1727,8 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setDefaultAccount(int id) =>
       setSetting(_defaultAccountKey, '$id');
 
-  /// Transactions, transfers, and purchases and sales of investments.
+  /// Transactions, transfers, purchases and sales of investments, bills,
+  /// events and wishes.
   Future<int> countAccountEntries(int id) async =>
       await transactions
           .count(where: (t) => t.accountId.equals(id))
@@ -1228,7 +1738,10 @@ class AppDatabase extends _$AppDatabase {
             where: (t) => t.fromAccount.equals(id) | t.toAccount.equals(id),
           )
           .getSingle() +
-      await trades.count(where: (t) => t.accountId.equals(id)).getSingle();
+      await trades.count(where: (t) => t.accountId.equals(id)).getSingle() +
+      await bills.count(where: (b) => b.accountId.equals(id)).getSingle() +
+      await events.count(where: (e) => e.accountId.equals(id)).getSingle() +
+      await wishes.count(where: (w) => w.accountId.equals(id)).getSingle();
 
   /// The default account cannot be archived or deleted (SPEC 5.20).
   Future<void> setAccountArchived(int id, bool archived) =>
@@ -1239,8 +1752,9 @@ class AppDatabase extends _$AppDatabase {
         );
       });
 
-  /// Only for an account with no transactions, transfers or trades; the foreign keys
-  /// refuse others. Its salary, limits and balance points go with it.
+  /// Only for an account with no transactions, transfers, trades, bills, events
+  /// or wishes; the foreign keys refuse others. Its salary, limits and balance
+  /// points go with it.
   Future<void> deleteAccount(int id) => transaction(() async {
     await _putAway(id);
     await (delete(salary)..where((s) => s.accountId.equals(id))).go();

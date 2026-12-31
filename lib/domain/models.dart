@@ -11,9 +11,12 @@ enum TradeType { opening, buy, sell }
 
 enum CategoryType { expense, income }
 
-enum TransactionSource { sms, manual, share }
+enum TransactionSource { sms, manual, share, email }
 
 enum IngestStatus { parsed, ignored, failed }
+
+/// SPEC 5.31: what became of something the user thought of buying.
+enum WishState { waiting, bought, skipped }
 
 enum Bank { hdfc }
 

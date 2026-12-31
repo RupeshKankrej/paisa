@@ -123,6 +123,11 @@ struct PaisaShortcuts: AppShortcutsProvider {
       phrases: ["Add expense in \(.applicationName)"],
       shortTitle: "Add expense",
       systemImageName: "plus.circle")
+    AppShortcut(
+      intent: ShouldIBuyItIntent(),
+      phrases: ["Should I buy it in \(.applicationName)", "Ask \(.applicationName) if I should buy it"],
+      shortTitle: "Should I buy it?",
+      systemImageName: "bag")
   }
 }
 

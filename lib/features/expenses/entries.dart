@@ -8,6 +8,8 @@ import '../../core/theme/tokens.dart';
 import '../../data/database.dart';
 import '../../data/ledger.dart';
 import '../../data/providers.dart';
+import '../../domain/models.dart';
+import '../../domain/parser/parser.dart';
 import 'expenses_screen.dart';
 
 /// Tells entries of different kinds with one id apart.
@@ -20,6 +22,21 @@ Object entryKey(Object entry) => switch (entry) {
   final Holding h => ('holding', h.id),
   _ => throw ArgumentError.value(entry),
 };
+
+extension BankMessage on TransactionRow {
+  /// What the bank wrote, as it can be read: an email can come with its tags.
+  String? get messageText =>
+      rawText == null || source != TransactionSource.email
+      ? rawText
+      : messageWords(rawText!);
+
+  String get messageLabel => switch (source) {
+    TransactionSource.sms => 'from SMS',
+    TransactionSource.email => 'from email',
+    // Shared, or joined to an entry typed in by hand.
+    TransactionSource.share || TransactionSource.manual => 'from the bank',
+  };
+}
 
 /// Swipe-delete with Undo for a list of anything [entryKey] knows. The page wraps itself in a ScaffoldMessenger with [messenger].
 mixin EntryDeletion<T extends ConsumerStatefulWidget> on ConsumerState<T> {
@@ -38,8 +55,8 @@ mixin EntryDeletion<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final Future<void> Function() undo;
     switch (entry) {
       case final TransactionRow r:
-        await db.deleteTransaction(r.id);
-        undo = () => db.restoreTransaction(r);
+        final payment = await db.deleteTransaction(r.id);
+        undo = () => db.restoreTransaction(r, payment);
       case final Transfer t:
         await db.deleteTransfer(t.id);
         undo = () => db.restoreTransfer(t);
@@ -121,7 +138,17 @@ List<Widget> dayCards<T>(
           spacing: 8,
           children: [
             Expanded(child: Text(dayLabel(at(day.first)), style: caption)),
-            if (total != null) Text(total(day), style: caption),
+            if (total != null)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.6,
+                ),
+                child: Text(
+                  total(day),
+                  textAlign: TextAlign.end,
+                  style: caption,
+                ),
+              ),
           ],
         ),
       ),

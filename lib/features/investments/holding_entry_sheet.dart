@@ -14,6 +14,7 @@ import '../../data/ledger.dart';
 import '../../data/providers.dart';
 import '../../domain/holdings.dart';
 import '../../domain/models.dart';
+import '../expenses/entries.dart';
 import '../budgets/category_picker.dart';
 import '../settings/account_picker.dart';
 import 'holding_edit_sheet.dart';
@@ -303,7 +304,7 @@ class _EntrySheetState extends ConsumerState<_EntrySheet> {
             if (_message != null) ...[
               ActionChip(
                 avatar: const Icon(Icons.sms_outlined, size: 18),
-                label: const Text('from SMS'),
+                label: Text(_message.messageLabel),
                 onPressed: () => setState(() => _showMessage = !_showMessage),
               ),
               ActionChip(
@@ -315,7 +316,7 @@ class _EntrySheetState extends ConsumerState<_EntrySheet> {
           ],
         ),
         if (_showMessage)
-          SelectableText(_message?.rawText ?? '', style: caption),
+          SelectableText(_message?.messageText ?? '', style: caption),
       ],
     );
   }

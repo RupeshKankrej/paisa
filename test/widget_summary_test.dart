@@ -83,6 +83,9 @@ void main() {
     expect(widgetLink(Uri.parse('paisa://expenses')), '/expenses');
     expect(widgetLink(Uri.parse('paisa://add')), startsWith('/expenses?add='));
     expect(widgetLink(Uri.parse('/home')), isNull);
+    expect(widgetLink(Uri.parse('paisa://buy')), startsWith('/budget?buy='));
+    final wish = Uri.parse(widgetLink(Uri.parse('paisa://buy?id=7'))!);
+    expect(wish.queryParameters['id'], '7');
     expect(widgetLink(Uri.parse('paisa://dashboards')), '/dashboards');
     final income = Uri.parse(widgetLink(Uri.parse('paisa://add?type=income'))!);
     expect(income.queryParameters['type'], 'income');

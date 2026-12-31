@@ -50,12 +50,16 @@ Future<String> exportJson(AppDatabase db, DateTime now) async {
     'budgets': json(await db.select(db.budgets).get()),
     'salary': json(await db.select(db.salary).get()),
     'tracked_senders': json(await db.select(db.trackedSenders).get()),
+    'events': json(await db.select(db.events).get()),
     'transactions': json(await db.select(db.transactions).get()),
     'balance_points': json(await db.select(db.balancePoints).get()),
     'transfers': json(await db.select(db.transfers).get()),
     'holdings': json(await db.select(db.holdings).get()),
     'trades': json(await db.select(db.trades).get()),
     'holding_prices': json(await db.select(db.holdingPrices).get()),
+    'bills': json(await db.select(db.bills).get()),
+    'bill_payments': json(await db.select(db.billPayments).get()),
+    'wishes': json(await db.select(db.wishes).get()),
   });
 }
 

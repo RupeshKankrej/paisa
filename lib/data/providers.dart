@@ -7,10 +7,15 @@ import 'package:flutter_riverpod/legacy.dart';
 import '../core/period.dart';
 import '../domain/balances.dart';
 import '../domain/budget.dart';
+import '../domain/buy_check.dart';
 import '../domain/dashboards.dart';
 import '../domain/models.dart';
+import '../domain/safe_to_spend.dart';
 import '../domain/widget_summary.dart';
+import '../features/bills/bill_matching.dart';
 import '../features/ingest/inbox_reader.dart';
+import '../features/ingest/ingest.dart';
+import '../features/buying/reminders.dart';
 import '../widget/widget_bridge.dart';
 import 'database.dart';
 import 'ledger.dart';
@@ -80,6 +85,16 @@ final importedCountProvider = StreamProvider<int>(
 
 final failedMessagesProvider = StreamProvider<List<IngestLogRow>>(
   (ref) => ref.watch(databaseProvider).watchFailedMessages(),
+);
+
+/// Payments that may be in Paisa twice, for the user to say (SPEC 5.24).
+final questionsProvider = StreamProvider<List<Question>>(
+  (ref) => watchQuestions(ref.watch(databaseProvider)),
+);
+
+/// Bank messages that may pay a bill, for the user to say (SPEC 5.29).
+final billQuestionsProvider = StreamProvider<List<BillQuestion>>(
+  (ref) => watchBillQuestions(ref.watch(databaseProvider)),
 );
 
 /// Archived ones included, as their rows can still be looked at.
@@ -222,6 +237,197 @@ final holdingsProvider = Provider<List<HoldingFigures>?>((ref) {
   return [for (final h in holdings) HoldingFigures(h, trades, prices)];
 });
 
+final _everyBillProvider = StreamProvider<List<Bill>>(
+  (ref) => ref.watch(databaseProvider).watchBills(),
+);
+
+final _everyBillPaymentProvider = StreamProvider<List<BillPayment>>(
+  (ref) => ref.watch(databaseProvider).watchBillPayments(),
+);
+
+/// Every account's bills, archived ones included, null until loaded.
+final billsProvider = Provider<List<BillFigures>?>((ref) {
+  final bills = ref.watch(_everyBillProvider).value;
+  final payments = ref.watch(_everyBillPaymentProvider).value;
+  if (bills == null || payments == null) return null;
+  return [for (final b in bills) BillFigures(b, payments)];
+});
+
+final eventListProvider = StreamProvider<List<Event>>(
+  (ref) => ref.watch(databaseProvider).watchEvents(),
+);
+
+/// Every trip and event with its transactions, null until loaded.
+final eventsProvider = Provider<List<EventFigures>?>((ref) {
+  final events = ref.watch(eventListProvider).value;
+  if (events == null || events.isEmpty) return events == null ? null : const [];
+  final rows = ref.watch(everyAccountProvider).value;
+  if (rows == null) return null;
+  return [for (final e in events) EventFigures(e, rows)];
+});
+
+/// The clock, for tests to set.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// Now, as the app last saw it: read again on every resume.
+final nowProvider = Provider<DateTime>((ref) => DateTime.now());
+
+/// The current account's, null wherever it is not shown (SPEC 5.29).
+final safeToSpendProvider = Provider.autoDispose.family<SafeToSpend?, String>((
+  ref,
+  month,
+) {
+  final account = ref.watch(currentAccountProvider)?.id;
+  final bills = ref.watch(billsProvider);
+  final events = ref.watch(eventsProvider);
+  final rows = ref.watch(transactionsProvider(month)).value;
+  final salaries = ref.watch(salaryAmountsProvider).value;
+  if (bills == null || events == null || rows == null || salaries == null) {
+    return null;
+  }
+  final today = ref.watch(nowProvider);
+  final period = Period.forMonthKey(month, ref.watch(salaryDayProvider).value);
+  return safeToSpend(
+    left: leftThisMonth(
+      resolveAmount(salaries, month),
+      sumPaise(spendOf(rows).values),
+      ref.watch(movedTotalsProvider(month)),
+    ),
+    setAside: setAsideFor(bills, events, account, period, today),
+    period: period,
+    today: today,
+  );
+});
+
+final wishesProvider = StreamProvider<List<Wish>>(
+  (ref) => ref.watch(databaseProvider).watchWishes(),
+);
+
+const sleepFromKey = 'sleep_from_paise';
+
+/// From what price a want is slept on.
+final sleepFromProvider = StreamProvider<int>(
+  (ref) => ref
+      .watch(databaseProvider)
+      .watchSetting(sleepFromKey)
+      .map((v) => int.tryParse(v ?? '') ?? defaultSleepFrom),
+);
+
+/// What a purchase from an account is checked against today (SPEC 5.31).
+/// [safe] is null without a salary. Unlike [safeToSpendProvider] it is there
+/// with nothing planned.
+typedef BuyMoney = ({
+  Period period,
+  int? salary,
+  SafeToSpend? safe,
+  int billsAside,
+  bool knowsBills,
+  Map<int, int> limits,
+  Map<int?, int> limitSpend,
+});
+
+/// Null until loaded.
+final buyMoneyProvider = Provider.autoDispose.family<BuyMoney?, int>((ref, id) {
+  final today = ref.watch(nowProvider);
+  final salaryDay = ref.watch(salaryDayProvider);
+  if (!salaryDay.hasValue) return null;
+  final period = Period.containing(today, salaryDay.value);
+  final account = ref
+      .watch(accountsProvider)
+      .value
+      ?.where((a) => a.id == id)
+      .firstOrNull;
+  final month = ref.watch(everyAccountMonthProvider(period.key)).value;
+  final salaries = ref.watch(everySalaryProvider).value;
+  final budgets = ref.watch(_everyBudgetProvider).value;
+  final transfers = ref.watch(everyTransferProvider).value;
+  final trades = ref.watch(everyTradeProvider).value;
+  final categories = ref.watch(categoriesProvider).value;
+  final bills = ref.watch(billsProvider);
+  final events = ref.watch(eventsProvider);
+  if (account == null ||
+      month == null ||
+      salaries == null ||
+      budgets == null ||
+      transfers == null ||
+      trades == null ||
+      categories == null ||
+      bills == null ||
+      events == null) {
+    return null;
+  }
+  final rows = rowsOf(month, id);
+  final salary = resolveAmount(salaryOf(account, salaries), period.key);
+  final outside = outsideLimits(rows, events.map((e) => e.event));
+  return (
+    period: period,
+    salary: salary,
+    safe: (salary ?? 0) == 0
+        ? null
+        : safeToSpend(
+            left: leftThisMonth(
+              salary,
+              sumPaise(spendOf(rows).values),
+              movedTotals(
+                transfersIn(transfers, period),
+                tradesIn(trades, period),
+                id,
+              ),
+            ),
+            setAside: setAsideFor(bills, events, id, period, today) ?? 0,
+            period: period,
+            today: today,
+          ),
+    billsAside: setAsideFor(bills, const [], id, period, today) ?? 0,
+    knowsBills: bills.any(
+      (b) => b.bill.accountId == id && b.schedule.nextMonth != null,
+    ),
+    limits: expenseLimits(categories, budgets[id] ?? const {}, period.key),
+    limitSpend: {
+      for (final MapEntry(:key, :value) in spendOf(rows).entries)
+        key: value - (outside[key] ?? 0),
+    },
+  );
+});
+
+/// The reminders still to come, for iOS to show (SPEC 5.31), null until loaded.
+/// All of them each time, so one that was decided or deleted, or that a restored
+/// backup does not have, goes.
+final remindersJsonProvider = Provider<String?>((ref) {
+  final wishes = ref.watch(wishesProvider).value;
+  if (wishes == null) return null;
+  final now = ref.watch(nowProvider);
+  final due = [
+    for (final w in wishes)
+      if (w.state == WishState.waiting)
+        if (w.askOn case final on?)
+          // At nine in the morning.
+          if (DateTime(on.year, on.month, on.day, 9).isAfter(now)) (w, on),
+  ]..sort((a, b) => a.$2.compareTo(b.$2));
+  return jsonEncode([
+    // iOS keeps no more than 64.
+    for (final (w, on) in due.take(64))
+      {
+        'id': w.id,
+        'text': '${w.emoji} ${reminderText(w.name)}',
+        'year': on.year,
+        'month': on.month,
+        'day': on.day,
+        'hour': 9,
+      },
+  ]);
+});
+
+final remindersPublisherProvider = Provider<Future<void> Function(String)>(
+  (ref) => publishReminders,
+);
+
+/// Asks iOS for permission to remind, the first time; then only tells whether
+/// it was given.
+final reminderPermissionProvider = Provider<Future<bool> Function()>(
+  (ref) => askToRemind,
+);
+
 /// An account's history and balance, null until loaded.
 final ledgerProvider = Provider.autoDispose.family<Ledger?, int>((ref, id) {
   final account = ref
@@ -305,6 +511,9 @@ final expenseFilterProvider = StateProvider<ExpenseFilter>(
 /// Whether the + button is out of the way of a list being scrolled down.
 final fabTuckedProvider = StateProvider<bool>((ref) => false);
 
+/// Whether the buying check is up, which a second link must not stack.
+final buySheetOpenProvider = StateProvider<bool>((ref) => false);
+
 /// A second add link or FAB tap must not stack a sheet on one left open.
 final transactionSheetOpenProvider = StateProvider<bool>((ref) => false);
 
@@ -326,13 +535,16 @@ final inboxDrainProvider = Provider<Future<void> Function()>((ref) {
 final widgetSummaryProvider = Provider<String?>((ref) {
   final salaryDay = ref.watch(salaryDayProvider);
   if (!salaryDay.hasValue) return null;
-  final now = DateTime.now();
+  final now = ref.watch(clockProvider)();
   final month = Period.containing(now, salaryDay.value).key;
   final rows = ref.watch(everyAccountMonthProvider(month)).value;
   final salaries = ref.watch(everySalaryProvider).value;
   final transfers = ref.watch(everyTransferProvider).value;
   final trades = ref.watch(everyTradeProvider).value;
   final categories = ref.watch(categoriesProvider).value;
+  final bills = ref.watch(billsProvider);
+  final events = ref.watch(eventsProvider);
+  final wishes = ref.watch(wishesProvider).value;
   final defaultId = ref.watch(defaultAccountIdProvider).value;
   final account = ref
       .watch(accountsProvider)
@@ -344,6 +556,9 @@ final widgetSummaryProvider = Provider<String?>((ref) {
       transfers == null ||
       trades == null ||
       categories == null ||
+      bills == null ||
+      events == null ||
+      wishes == null ||
       account == null) {
     return null;
   }
@@ -352,9 +567,18 @@ final widgetSummaryProvider = Provider<String?>((ref) {
     account.id,
   ).where((r) => r.type == TransactionType.debit);
   final period = Period.forMonthKey(month, salaryDay.value);
+  final spend = spendByCategory(
+    debits.map((r) => (r.categoryId, r.amountPaise)),
+  );
+  final salary = resolveAmount(salaryOf(account, salaries), month);
+  final moved = movedTotals(
+    transfersIn(transfers, period),
+    tradesIn(trades, period),
+    account.id,
+  );
   return widgetSummaryJson(
     month: month,
-    spend: spendByCategory(debits.map((r) => (r.categoryId, r.amountPaise))),
+    spend: spend,
     dailySpent: [
       for (final day in dailySpend(
         debits.map((r) => (r.occurredAt, r.amountPaise)),
@@ -370,11 +594,30 @@ final widgetSummaryProvider = Provider<String?>((ref) {
       ).take(4))
         (id: c.id, name: c.name, emoji: c.emoji),
     ],
-    salary: resolveAmount(salaryOf(account, salaries), month),
-    moved: movedTotals(
-      transfersIn(transfers, period),
-      tradesIn(trades, period),
-      account.id,
+    salary: salary,
+    moved: moved,
+    plan: planSummary(
+      period: period,
+      today: now,
+      left: leftThisMonth(salary, sumPaise(spend.values), moved),
+      setAsideOn: (day) => setAsideFor(bills, events, account.id, period, day),
+      bills: [
+        for (final BillFigures(:bill, :schedule) in bills)
+          if (bill.accountId == account.id)
+            (
+              id: bill.id,
+              name: bill.name,
+              emoji: bill.emoji,
+              paise: bill.amountPaise,
+              schedule: schedule,
+            ),
+      ],
+      trips: [
+        for (final EventFigures(:event, :plan) in events)
+          if (event.accountId == account.id)
+            (name: event.name, emoji: event.emoji, plan: plan),
+      ],
+      wish: _nextWish(wishes.where((w) => w.accountId == account.id)),
     ),
     categories: {
       for (final c in categories) c.id: (name: c.name, color: c.color),
@@ -382,6 +625,29 @@ final widgetSummaryProvider = Provider<String?>((ref) {
     now: now,
   );
 });
+
+/// The one Paisa asks about next, or the oldest one without a day yet.
+({int id, String name, String emoji, int paise, DateTime? askOn})? _nextWish(
+  Iterable<Wish> wishes,
+) {
+  final waiting = [
+    for (final w in wishes)
+      if (w.state == WishState.waiting) w,
+  ];
+  if (waiting.isEmpty) return null;
+  DateTime day(Wish w) => w.askOn ?? DateTime(9999);
+  final next = waiting.reduce((a, b) {
+    final byDay = day(a).compareTo(day(b));
+    return byDay < 0 || byDay == 0 && a.id < b.id ? a : b;
+  });
+  return (
+    id: next.id,
+    name: next.name,
+    emoji: next.emoji,
+    paise: next.pricePaise,
+    askOn: next.askOn,
+  );
+}
 
 final widgetPublisherProvider = Provider<Future<void> Function(String)>(
   (ref) => publishWidgetSummary,
