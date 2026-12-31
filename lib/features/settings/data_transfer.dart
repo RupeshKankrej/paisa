@@ -208,15 +208,29 @@ Future<int> prepareRestore(
 /// Replaces all data with the prepared copy at [path], in one transaction, so a
 /// failure leaves the live data as it was. Columns are named because migrated
 /// databases keep them in a different order from new ones.
+///
+/// For sync it is a change made now: every row in the backup is as it was there,
+/// with its permanent id, and every other row is deleted.
 Future<void> applyRestore(AppDatabase db, String path) async {
   await db.customStatement('ATTACH DATABASE ? AS restored', [path]);
   try {
     await db.transaction(() async {
       // allTables lists parents first, so foreign keys hold both ways.
-      for (final table in db.allTables.toList().reversed) {
+      for (final table in db.syncedTables.toList().reversed) {
         await db.customStatement('DELETE FROM "${table.actualTableName}"');
       }
-      for (final table in db.allTables) {
+      // The backup's rows come in as deleted ones, and adding each one below
+      // brings its record back.
+      await db.forgetDeletedNumbers();
+      await db.customStatement(
+        'INSERT INTO main.sync_records '
+        '(sync_id, table_name, row_key, changed_at, is_deleted) '
+        'SELECT sync_id, table_name, row_key, changed_at, 1 '
+        'FROM restored.sync_records WHERE true '
+        'ON CONFLICT (sync_id) DO UPDATE SET row_key = excluded.row_key, '
+        'changed_at = MAX(changed_at, excluded.changed_at)',
+      );
+      for (final table in db.syncedTables) {
         final columns = table.$columns.map((c) => '"${c.name}"').join(', ');
         await db.customStatement(
           'INSERT INTO main."${table.actualTableName}" ($columns) '

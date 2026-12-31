@@ -1,5 +1,77 @@
 # Progress
 
+## Phase 22: Sync-ready data (2026-12-31)
+
+Status: built on branch `phase-22-sync-ready` (from `main`), not merged or pushed. SPEC 5.27. On the iPhone since 2026-12-31.
+
+### What was built
+- **One new table, `sync_records`** (schema 16): for every row that syncs its permanent id, when it was last changed, and whether it was deleted. No other table is changed, nothing goes online and nothing visible changes.
+- **Database triggers keep it**, three for each table, made again after every upgrade. No code that writes has to remember anything, so bulk updates, reorders, imports, messages and widget ticks are covered, and so is any table added later.
+- **An update that changes nothing is not a change.** A reorder records only the rows that moved.
+- **Undo** brings a row back with its id and takes its deletion record away. A row held by a transfer or a purchase keeps its id in the held copy and has it again when it is put back, also after a restore.
+- **Restore** counts as a change made now: the backup's rows come back with their ids, and rows added since the backup are recorded as deleted.
+- **The upgrade is one transaction**, the version number with it. Before, a failure part way could leave a database that no version could open.
+- The code is in `lib/data/sync_records.dart`.
+
+### What syncs
+Every table does, except `sync_records` itself. Most rows have a random id. These have one worked out from what they are, as two devices can each make the same one:
+
+| Table | Id made from |
+| --- | --- |
+| `categories`, the built-in ones | type and first name, also after a rename or edit |
+| `accounts`, the first; `tracked_senders`, HDFC | fixed |
+| `budgets` | account, category, month |
+| `salary` | account, month |
+| `bill_payments` | bill, month |
+| `holding_prices`, fetched ones | holding, fund code, day |
+| `ingest_log` | the message's fingerprint |
+| `settings` | key |
+
+Random only: the user's own categories, accounts and senders, `transactions`, `events`, `balance_points`, `goals`, `transfers`, `holdings`, `trades`, typed prices, `bills`, `wishes`.
+
+| Settings that sync | Settings of one device |
+| --- | --- |
+| `salary_day`, `default_account`, `sleep_from_paise`, `hidden_insights`, `invest_monthly_paise` | `current_account`, `category_filter`, `income_left_percent`, `appearance`: what this screen shows. `auto_prices`: leave to go online. `prices_tried`, `prices_updated`, `last_received_at`, `formats_read`, `seen_period`, `bill_questions`: what this device did |
+
+A new setting must be put in one of the two lists in `sync_records.dart`; saving it fails in debug and in tests until then.
+
+### Decisions
+- **A table beside the others, not columns in each.** The upgrade then only adds, and never rewrites the user's rows.
+- **Limits, salary and bill payments have a worked-out id** though the spec says random. The database allows one of each, so two devices that each set the same limit would otherwise collide.
+- **The two entries two devices make from one message have different ids.** SPEC 5.28 joins them by the rules of 5.24. The log lines behind them have the same id, which finds them.
+- **What a new install starts with is dated 0**, so it never wins over a change on another device. Rows from before this upgrade are dated at the upgrade, as their real change times are not known.
+- A change is always dated later than the one before it, also when the clock was put back.
+- Built-in categories are told by their number, also the eight of Phase 1. When it cannot tell, a category counts as the user's own: having one twice is better than joining two that differ.
+- Rows deleted before this upgrade have no record.
+
+### For Phase 23
+- The other tables point to each other by this device's own numbers. These must be turned into permanent ids and back, also inside text: `default_account`, `same_as` and `ask_about` in `ingest_log`, and the rows held as JSON in `transfers` and `trades`.
+- A worked-out id can hold a month, a fund code or a message's fingerprint, and category names. The server must not see them as they are.
+- `ingest_log` holds the text of unread messages. Decide whether that goes up, encrypted, or stays.
+- `transactions` can pay one bill month only, and category names are unique by code, not by the database. Two devices can break either.
+- A later upgrade that drops a column must first drop that table's triggers, or SQLite refuses.
+
+### Checks
+- `flutter analyze`: no issues. The whole suite: 794 passed, 3 skipped, as they need the private Quanto file. Formatting is clean. The new tests also pass in UTC, as CI runs.
+- `test/fixtures/schema_15.sql`, with rows in every table, and every amount the Phase 31 build showed for it were recorded before any change. After the upgrade every amount on every tab is the same, for both accounts, and every row is identical. Data and backups from schema 5 to 15 too.
+- The upgrade from schemas 5, 7 and 15 was stopped at each of its statements in turn. Each time the old data was untouched, and the next opening upgraded it.
+- Every column of every table: changing it is recorded, for that row only.
+- Once, in a copy, every database the suite closed was checked, but for those broken on purpose: 664, each with exactly one record for each row.
+- 18,000 rows upgrade in 0.18 s on this Mac, and back up and restore in 0.6 s.
+- **Run on a simulator** (iPhone 18 Pro, iOS 27.2) over the Phase 31 build, with its own sample data and with the fixture's: all five tabs read the same before and after, `categories.json` is the same, and `widget_summary.json` differs only in its time. A message in the inbox became an entry, and a delete and an Undo were recorded.
+- The app builds, unsigned, as a release for the phone.
+- The time the upgrade takes on the iPhone is not measured.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure and tab is as before.
+2. Delete an entry and Undo. Add one, and let a bank message arrive.
+3. Make a new backup afterwards. An older Paisa cannot restore it.
+
+### Open issues
+- Nothing in the app shows or uses the records yet, so a mistake in them would only be seen in Phase 23.
+- Installed on the iPhone 15 on 2026-12-31 (`52cc44a`, schema 16), in place with `devicectl`, after a new backup by Rupesh. It launched and stayed open; the data was not read or copied. Rupesh confirmed the same day that the figures are right. They did not say which of the other steps above they tried. The profiles were renewed and expire on 2027-01-07 at 18:12 IST.
+- Still open from before: what Phases 30 and 31 list.
+
 ## Phase 31: Insights and the month review (2026-12-31)
 
 Status: built on branch `phase-31-insights` (from `main`), not merged or pushed. SPEC 5.35. On the iPhone since 2026-12-31.

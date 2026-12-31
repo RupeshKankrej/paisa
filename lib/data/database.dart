@@ -13,6 +13,7 @@ import '../domain/models.dart';
 import '../domain/parser/parser.dart';
 
 part 'database.g.dart';
+part 'sync_records.dart';
 
 class TrackedSenders extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -146,19 +147,17 @@ TransactionRow? _heldRow(String? json) => json == null
       });
 
 const _heldPaymentKey = 'billPayment';
-
-/// [row] as a transfer or trade holds it, with the bill it paid, to link it
-/// again if it is put back.
-String _held(TransactionRow row, BillPayment? payment) => jsonEncode({
-  ...row.toJson(),
-  if (payment != null) _heldPaymentKey: payment.toJson(),
-});
+const _heldSyncIdKey = 'syncId';
 
 BillPayment? _heldPayment(String? json) =>
     switch (json == null ? null : (jsonDecode(json) as Map)[_heldPaymentKey]) {
       final Map<String, dynamic> payment => BillPayment.fromJson(payment),
       _ => null,
     };
+
+/// Null in one held since before schema 16.
+String? _heldSyncId(String? json) =>
+    json == null ? null : (jsonDecode(json) as Map)[_heldSyncIdKey] as String?;
 
 const _noEvent = TransactionsCompanion(
   eventId: Value(null),
@@ -405,6 +404,29 @@ class IngestLog extends Table {
   IntColumn get askAbout => integer().nullable()();
 }
 
+/// What sync needs to know of every row of the other tables, kept by triggers
+/// (SPEC 5.27). Nothing reads it before Phase 23.
+class SyncRecords extends Table {
+  // The same on every device. Random, unless two devices can each make the row.
+  TextColumn get syncId => text()();
+  TextColumn get of => text().named('table_name')();
+  // The row's id here, or a setting's key. Null once a deletion is older than
+  // Undo reaches.
+  TextColumn get rowKey => text().nullable()();
+  // In milliseconds since 1970. 0 for what a new database starts with, so that
+  // it never wins over a change the user made on another device.
+  IntColumn get changedAt => integer()();
+  BoolColumn get isDeleted => boolean()();
+
+  @override
+  Set<Column> get primaryKey => {syncId};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {of, rowKey},
+  ];
+}
+
 @DriftDatabase(
   tables: [
     TrackedSenders,
@@ -425,6 +447,7 @@ class IngestLog extends Table {
     Wishes,
     IngestLog,
     Settings,
+    SyncRecords,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -432,7 +455,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -446,8 +469,11 @@ class AppDatabase extends _$AppDatabase {
       );
       await into(trackedSenders).insert(_seedSender);
       await _addFirstAccount();
+      await _recordAllRows(0);
+      await _createSyncTriggers();
     },
-    onUpgrade: (m, from, to) async {
+    // All or nothing, the version with it: a failure leaves the old data usable.
+    onUpgrade: (m, from, to) => transaction(() async {
       if (from < 6) {
         // First, as later steps read transactions with every current column.
         await m.createTable(accounts);
@@ -522,8 +548,17 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(billPayments);
       }
       if (from < 14) await m.createTable(wishes);
+      if (from < 16) {
+        await m.createTable(syncRecords);
+        await _recordAllRows(DateTime.now().millisecondsSinceEpoch);
+      }
+      await _createSyncTriggers();
+      await customStatement('PRAGMA user_version = $to');
+    }),
+    beforeOpen: (_) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+      await forgetDeletedNumbers();
     },
-    beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
 
   /// SPEC 5.24: the log learns what each message said, read from the text of
@@ -1202,8 +1237,19 @@ class AppDatabase extends _$AppDatabase {
     if (match?.row case final matched?) await _holdRow(id, matched);
   });
 
+  /// Deletes [row] and returns it as a transfer or trade holds it, with the bill
+  /// it paid and its permanent id, for [_putBack].
+  Future<String> _takeOut(TransactionRow row) async {
+    final payment = await deleteTransaction(row.id);
+    return jsonEncode({
+      ...row.toJson(),
+      if (payment != null) _heldPaymentKey: payment.toJson(),
+      _heldSyncIdKey: await _syncIdOf('transactions', row.id),
+    });
+  }
+
   Future<void> _holdRow(int transfer, TransactionRow row) async {
-    final json = Value(_held(row, await deleteTransaction(row.id)));
+    final json = Value(await _takeOut(row));
     await updateTransfer(
       transfer,
       row.type == TransactionType.debit
@@ -1244,6 +1290,9 @@ class AppDatabase extends _$AppDatabase {
                 : const Value(null),
           ),
     );
+    if (_heldSyncId(json) case final syncId?) {
+      await _takeBackSyncId('transactions', id, syncId);
+    }
     if (_heldPayment(json) case final payment?) {
       await relinkPayment(payment, id);
     }
@@ -1522,7 +1571,7 @@ class AppDatabase extends _$AppDatabase {
     int units = 0,
     Trade? match,
   }) => transaction(() async {
-    final message = Value(_held(row, await deleteTransaction(row.id)));
+    final message = Value(await _takeOut(row));
     await saveTrade(
       match != null
           ? TradesCompanion(accountId: Value(row.accountId), message: message)
@@ -1567,11 +1616,17 @@ class AppDatabase extends _$AppDatabase {
   )..where((s) => s.key.equals(key))).getSingleOrNull())?.value;
 
   /// A null [value] removes the row.
-  Future<void> setSetting(String key, String? value) => value == null
-      ? (delete(settings)..where((s) => s.key.equals(key))).go()
-      : into(settings).insertOnConflictUpdate(
-          SettingsCompanion.insert(key: key, value: value),
-        );
+  Future<void> setSetting(String key, String? value) {
+    assert(
+      syncedSettings.contains(key) || deviceSettings.contains(key),
+      'Say in sync_records.dart whether $key syncs.',
+    );
+    return value == null
+        ? (delete(settings)..where((s) => s.key.equals(key))).go()
+        : into(settings).insertOnConflictUpdate(
+            SettingsCompanion.insert(key: key, value: value),
+          );
+  }
 
   /// Amounts by month for each account id; the null key is the default.
   Stream<Map<int, Map<String?, int>>> watchSalaryAmounts() =>

@@ -396,7 +396,7 @@ void main() {
       final json = jsonDecode(
         await exportJson(db, DateTime(2026)),
       ) as Map<String, dynamic>;
-      expect(json['schema_version'], 15);
+      expect(json['schema_version'], 16);
       expect((json['transfers'] as List).single['amountPaise'], 20000);
       expect((json['balance_points'] as List).single['amountPaise'], 5);
     });
