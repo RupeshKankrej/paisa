@@ -41,7 +41,7 @@ Status: built on branch `phase-31-insights` (from `main`), not merged or pushed.
 6. On the next salary day: the review comes up once, and not again on the next opening.
 
 ### Open issues
-- Installed on the iPhone 15 on 2026-12-31 (`c740ed7`, schema 15 as before), in place with `devicectl`, after a new backup by Rupesh. It was not opened from here, and the data was not read or copied. Not yet confirmed on the phone: that the figures are right, and the steps above. The profiles were not renewed.
+- Installed on the iPhone 15 on 2026-12-31 (`c740ed7`, schema 15 as before), in place with `devicectl`, after a new backup by Rupesh. It was not opened from here, and the data was not read or copied. Rupesh opened it and confirmed the same day that the figures are right. They did not say which of the other steps above they tried. The profiles were not renewed.
 - New bank messages have no category until one is accepted, so a category can look below usual, and Well done can be wrong, until then (backlog).
 - Save more stays after a plan was raised or a transfer made, until a period ends with less left; "Not useful" hides it (backlog).
 - Still open from before: what Phase 30 lists. The profiles expire on 2027-01-07 at 15:31 IST.
