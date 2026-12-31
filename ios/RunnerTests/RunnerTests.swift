@@ -1,3 +1,4 @@
+import UserNotifications
 import XCTest
 
 @testable import Runner
@@ -84,5 +85,41 @@ class RunnerTests: XCTestCase {
       ] as NSDictionary)
     XCTAssertFalse(lines[1].contains("category_id"))
     XCTAssertFalse(lines[1].contains("name"))
+  }
+
+  func testAWishLineMatchesSpec() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    let shared = "Sample headphones\nhttps://shop.example/item/1"
+    try Inbox.appendWish(shared, to: url, now: Date(timeIntervalSince1970: 0.123))
+
+    let line = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: String])
+    XCTAssertEqual(
+      line, ["source": "wish", "text": shared, "received_at": "1970-01-01T00:00:00.123Z"])
+  }
+
+  func testRemindersAreMadeFromWhatDartSends() throws {
+    let requests = try Reminders.requests(
+      from: #"[{"id":7,"text":"🎧 Headphones","year":2027,"month":2,"day":1,"hour":9}]"#)
+    let request = try XCTUnwrap(requests.first)
+    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(request.identifier, "wish-7")
+    XCTAssertEqual(request.content.title, "Should I buy it?")
+    XCTAssertEqual(request.content.body, "🎧 Headphones")
+    XCTAssertEqual(request.content.userInfo[Reminders.wishKey] as? Int, 7)
+    let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
+    XCTAssertFalse(trigger.repeats)
+    XCTAssertEqual(
+      trigger.dateComponents, DateComponents(year: 2027, month: 2, day: 1, hour: 9))
+    XCTAssertTrue(try Reminders.requests(from: "[]").isEmpty)
+    XCTAssertThrowsError(try Reminders.requests(from: "{}"))
+  }
+
+  func testTheLinksOfTheBuyingCheck() {
+    XCTAssertEqual(BuyCheck.link().absoluteString, "paisa://buy")
+    XCTAssertEqual(BuyCheck.link(7).absoluteString, "paisa://buy?id=7")
+    XCTAssertTrue(ShouldIBuyItIntent.openAppWhenRun)
   }
 }

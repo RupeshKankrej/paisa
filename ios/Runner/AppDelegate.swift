@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -9,7 +10,29 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Before launch ends, or a tapped reminder that launched the app is lost.
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  /// Only Paisa's own reminders come here; no plugin sends any.
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if let id = response.notification.request.content.userInfo[Reminders.wishKey] as? Int {
+      BuyCheck.open(id)
+    }
+    completionHandler()
+  }
+
+  /// Shown while Paisa is open too.
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler:
+      @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.banner, .list, .sound])
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -42,6 +65,24 @@ import UIKit
         }
       } catch {
         result(FlutterError(code: "inbox", message: "\(error)", details: nil))
+      }
+    }
+
+    FlutterMethodChannel(
+      name: "paisa/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      Task { @MainActor in
+        do {
+          switch (call.method, call.arguments as? String) {
+          case ("set", let json?):
+            try await Reminders.replaceAll(with: json)
+            result(nil)
+          case ("ask", _): result(try await Reminders.ask())
+          default: result(FlutterMethodNotImplemented)
+          }
+        } catch {
+          result(FlutterError(code: "reminders", message: "\(error)", details: nil))
+        }
       }
     }
 

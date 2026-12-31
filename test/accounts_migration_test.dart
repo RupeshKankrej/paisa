@@ -22,6 +22,7 @@ import 'package:paisa/data/providers.dart';
 import 'package:paisa/domain/budget.dart' show sumPaise;
 import 'package:paisa/domain/models.dart';
 import 'package:paisa/features/bills/plan_screen.dart';
+import 'package:paisa/features/events/event_screen.dart';
 import 'package:paisa/features/ingest/ingest.dart';
 import 'package:paisa/features/settings/data_transfer.dart';
 import 'package:paisa/main.dart';
@@ -54,6 +55,11 @@ final _schema11 = File('test/fixtures/schema_11.sql').readAsStringSync();
 /// skipped and archived, and a transfer and a purchase each hold a row that had
 /// paid one.
 final _schema12 = File('test/fixtures/schema_12.sql').readAsStringSync();
+
+/// After the Phase 26 build, which is on the iPhone. The same, with three trips:
+/// one running, one ended, and one a savings account pays for. A transfer holds
+/// a row that was in a trip.
+final _schema13 = File('test/fixtures/schema_13.sql').readAsStringSync();
 
 /// What that build showed for its savings account. Recorded by running it.
 const _savingsBefore = <String, List<String>>{
@@ -530,6 +536,7 @@ void main() {
     bool openSavings = false,
     bool openHoldings = false,
     DateTime? now,
+    int trips = 0,
   }) async {
     Future<void> settle() async {
       await tester.runAsync(
@@ -603,6 +610,11 @@ void main() {
       openPlan(tester.element(find.byType(Scaffold).last), 1);
       await settle();
       seen['Plan'] = shown(tester);
+    }
+    for (var id = 1; id <= trips; id++) {
+      openEvent(tester.element(find.byType(Scaffold).last), id);
+      await settle();
+      seen['Trip $id'] = shown(tester);
     }
     return seen;
   }
@@ -743,6 +755,60 @@ void main() {
       );
     });
   }
+
+  // Recorded in the same way. The phone has schema 13.
+  final phase26 = jsonDecode(
+    File('test/fixtures/schema_13_shown.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final account in [1, 2]) {
+    testWidgets('from schema 13, account $account shows what it did', (
+      tester,
+    ) async {
+      final old = opened(_schema13);
+      addTearDown(old.close);
+      await old.setCurrentAccount(account);
+      expect(
+        await amountsOf(
+          tester,
+          old,
+          openSavings: true,
+          openHoldings: true,
+          now: DateTime(2026, 11, 20, 9),
+          trips: 3,
+        ),
+        phase26['$account'],
+      );
+    });
+  }
+
+  test('schema 13 to 14 adds an empty table and changes no row', () async {
+    final v13 = opened(_schema13);
+    addTearDown(v13.close);
+    for (final table in v13.allTables) {
+      expect(
+        await v13.select(table).get(),
+        hasLength(
+          'INSERT INTO "${table.actualTableName}" '
+              .allMatches(_schema13)
+              .length,
+        ),
+        reason: table.actualTableName,
+      );
+    }
+    // It takes rows, with their links.
+    await v13.saveWish(
+      WishesCompanion.insert(
+        accountId: 1,
+        name: 'Headphones',
+        emoji: '🎧',
+        pricePaise: 1,
+        categoryId: const Value(6),
+      ),
+    );
+    final wish = await v13.select(v13.wishes).getSingle();
+    expect((wish.state, wish.isNeed), (WishState.waiting, false));
+    expect(await v13.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+  });
 
   test('schema 12 to 13 adds an empty table and changes no row', () async {
     final v12 = opened(_schema12);
@@ -1052,6 +1118,7 @@ void main() {
     (10, _schema10),
     (11, _schema11),
     (12, _schema12),
+    (13, _schema13),
   ]) {
     test(
       'a schema $version backup restores over accounts made since',
@@ -1127,8 +1194,18 @@ void main() {
           ),
         );
         final work = '${dir.path}/work.sqlite';
+        await live.saveWish(
+          WishesCompanion.insert(
+            accountId: savings,
+            name: 'Headphones',
+            emoji: '🎧',
+            pricePaise: 1,
+          ),
+        );
         final count = version == 5
             ? 10
+            : version >= 13
+            ? 21
             : version >= 10
             ? 16
             : 14;
@@ -1147,7 +1224,9 @@ void main() {
         expect(
           await live.select(live.transfers).get(),
           hasLength(
-            version >= 12
+            version >= 13
+                ? 5
+                : version >= 12
                 ? 4
                 : version >= 10
                 ? 3
@@ -1165,7 +1244,11 @@ void main() {
           await live.select(live.billPayments).get(),
           hasLength(version >= 12 ? 3 : 0),
         );
-        expect(await live.select(live.events).get(), isEmpty);
+        expect(
+          await live.select(live.events).get(),
+          hasLength(version >= 13 ? 3 : 0),
+        );
+        expect(await live.select(live.wishes).get(), isEmpty);
         expect(
           await live.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,

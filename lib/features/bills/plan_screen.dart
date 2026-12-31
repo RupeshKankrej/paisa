@@ -14,6 +14,7 @@ import '../../domain/events.dart';
 import '../../domain/models.dart';
 import '../../domain/row_title.dart';
 import '../budgets/category_picker.dart';
+import '../buying/waiting_list_screen.dart';
 import '../events/event_screen.dart';
 import '../expenses/transaction_sheet.dart';
 import 'bill_sheet.dart';
@@ -139,6 +140,7 @@ class PlanScreen extends ConsumerWidget {
                 onPressed: () => addEvent(context, ref, accountId),
                 child: const Text('Add trip or event'),
               ),
+              BuyRow(accountId),
             ],
           ),
         ),
@@ -235,6 +237,8 @@ class PlanScreen extends ConsumerWidget {
               ],
             ),
           ],
+        const SizedBox(height: 24),
+        BuyRow(accountId),
       ],
     );
   }

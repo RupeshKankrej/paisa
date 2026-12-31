@@ -1,5 +1,51 @@
 # Progress
 
+## Phase 27: Should I buy it? (2026-12-31)
+
+Status: built on branch `phase-27-buy-check` (from `phase-26-trips`), not merged or pushed. SPEC 5.31. **Not on the iPhone, which has Phase 26 (schema 13).**
+
+### What was built
+- **The check:** name, price, category, want or need. It answers Not now, Wait, Sleep on it or Go ahead, names the rule, and lists every figure it used with a tick or a cross. The price is also given in days of salary.
+- **Then:** Remind me, Skip it, and Buy anyway or I bought it. Buying opens the add sheet filled in, and the item is bought only once that is saved.
+- **Waiting list** per account: Time to decide, Waiting, Skipped, and "Decided not to buy". It also has the price from which a want is slept on, ₹2,000 at first.
+- **Reminders** at nine in the morning, naming the item and no amount. iOS is asked at the first Remind me.
+- **Ways in:** a row on Budget and on Plan, `paisa://buy`, the App Shortcut "Should I buy it?", and the share sheet, which now asks "Bank message" or "Something to buy".
+- **Data:** schema 14 adds `wishes`. It is in the JSON export and the backup. The rules are in `lib/domain/buy_check.dart`.
+
+### Decisions
+- **Reminders use our own Swift channel,** not a package. The existing channels are each a small handler in `AppDelegate.swift`; this one is the same and needs three calls to Apple's framework. A package would add a dependency and time zone data.
+- A want is slept on once. On the list since an earlier day, it skips that rule, or it would never get another answer.
+- Remind me uses the day in the answer. Not now, a Wait without a date and Go ahead have none, so the user picks one.
+- With no salary the check offers to set it. A savings account is told to change to a salary account.
+- The `wish` line also has `received_at`, which the spec's line did not, or the same product could never be shared twice.
+- The share sheet now takes a bare link too, as a shop's page often shares nothing else. Paisa therefore appears in the share sheet of any web page.
+- An account with something on its waiting list can be archived but not deleted, as with bills.
+- Left for Phase 29: "Make it a goal", "Move to goal" and the "would delay" answer.
+
+### Checks
+- `flutter analyze`: no issues. `flutter test --timeout 20s`: 630 passed, 3 skipped, as they need the private Quanto file.
+- Each rule on both sides of its limit, by hand: 50,000 salary, 5,000 spent, 10,000 of rent to pay, so 35,000 is safe. 35,000 fits and one paisa more is Not now. With 5,500 left of a 7,000 limit: 5,500 fits, 5,500.01 and 7,000 wait until the salary day, 7,000.01 waits with no date. 8,750 is a quarter, and 8,749.99 is not. 2,000 is slept on, and 1,999.99 is not.
+- Checking changes no entry and no figure. Only `lib/data/nav_download.dart` can go online, as before, which a test checks.
+- `test/fixtures/schema_13.sql` and what the Phase 26 build showed for it, its three trips included, were recorded before any change. After the upgrade every amount is the same, for both accounts. Backups from schema 5 to 13 restore.
+- Swift: 8 tests passed on an iOS simulator. The app builds for the simulator and, unsigned, as a release for the phone, with the Share Extension.
+- **Run on a simulator** (iPhone 18 Pro, iOS 27.2) with invented data: the link; the check, Set salary and Remind me with iOS's question; the reminder, which iOS held for the right day and time; tapping a notification with Paisa closed, which opened the item (a simulated one with the same content, not the scheduled one going off); the App Shortcut from the Shortcuts app with Paisa closed; and a product, a bank message and a bare link through the share sheet, each arriving as it should.
+- Rendered with invented data: Budget, Plan, the waiting list, the fields and four answers, in light and dark, iPhone 15 and SE, and at 1.35x text on the SE. No overflow. Emoji are drawn as boxes in these renders.
+- **Not run on a phone.** Not tried anywhere: Back Tap, Siri, a reminder going off by itself, notifications refused in iOS (only in a widget test), sharing from a real shop's app, and quick add from Shortcuts, whose line a Swift test covers.
+
+### What to verify on the device
+1. Back up first, then install in place. Every figure is as before; Budget has a new row, "Should I buy it?".
+2. Check something small, something over ₹2,000 and something larger than what is safe to spend. The figures agree with Budget.
+3. Tap Remind me on one and allow notifications. The next morning at nine the reminder comes, and a tap opens it.
+4. Buy one: the add sheet is filled in. Close it once without saving: the item is still there.
+5. Share a product from a shop's app or page → Paisa → Something to buy. It is on the waiting list, without a price.
+6. Share a bank SMS → Bank message: it still becomes an entry.
+7. Settings → Accessibility → Touch → Back Tap: pick the shortcut "Should I buy it?".
+
+### Open issues
+- If Buy adds an expense by hand and its bank SMS comes later, there are two entries, as with any expense typed in (backlog).
+- While a trip runs, the check does not know that the purchase would join it, so it is too strict then (backlog).
+- Phase 26's trip joined by a real bank message, Phase 25's bill paid by one, and Phase 19's own checks are still open (below).
+
 ## Phase 26: Trips and events (2026-12-31)
 
 Status: built on branch `phase-26-trips` (from `phase-25-bills`), not merged or pushed. SPEC 5.30. On the iPhone since 2026-12-31.

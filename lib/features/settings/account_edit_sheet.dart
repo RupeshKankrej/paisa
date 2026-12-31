@@ -323,6 +323,9 @@ class _AccountSheetState extends ConsumerState<_AccountSheet> with LookFields {
         ) ||
         (ref.watch(eventListProvider).value ?? const []).any(
           (e) => e.accountId == account.id,
+        ) ||
+        (ref.watch(wishesProvider).value ?? const []).any(
+          (w) => w.accountId == account.id,
         );
     if (ref.watch(defaultAccountIdProvider).value == account.id) return null;
     final (label, action) = account.isArchived

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../data/database.dart';
+import '../../domain/buy_check.dart';
 import '../../domain/models.dart';
 import '../../domain/parser/parser.dart';
 import '../../domain/same_payment.dart';
@@ -32,7 +33,8 @@ Future<void> ingestInbox(AppDatabase db, String jsonl) async {
   }
   if (json case {'text': String text, 'received_at': String receivedAt}) {
     final parsed = DateTime.tryParse(receivedAt);
-    if (parsed != null) {
+    // A shared product (SPEC 5.31) is no message, whatever its text says.
+    if (parsed != null && json['source'] != 'wish') {
       return (
         text: text,
         receivedAt: parsed,
@@ -75,6 +77,13 @@ Future<void> _ingestLine(AppDatabase db, String line) async {
   if (_decodeQuickAdd(line) case final add?) {
     await _insertQuickAdd(db, add);
     await log(IngestStatus.parsed);
+    return;
+  }
+
+  if (_decodeWish(line) case final wish?) {
+    await _insertWish(db, wish);
+    // Not parsed, which Settings counts as messages imported.
+    await log(IngestStatus.ignored);
     return;
   }
 
@@ -610,6 +619,39 @@ Future<void> _insertQuickAdd(AppDatabase db, _QuickAdd add) async {
   );
   await db.joinEvent(added);
 }
+
+/// A product shared to Paisa (SPEC 5.31), or null for anything else.
+({String name, DateTime at})? _decodeWish(String line) {
+  final Object? json;
+  try {
+    json = jsonDecode(line);
+  } on FormatException {
+    return null;
+  }
+  if (json case {
+    'source': 'wish',
+    'text': String text,
+    'received_at': String receivedAt,
+  }) {
+    final (name, at) = (wishName(text), DateTime.tryParse(receivedAt));
+    if (name != null && at != null) return (name: name, at: at.toLocal());
+  }
+  return null;
+}
+
+/// Onto the default account's waiting list, for the user to give a price.
+Future<void> _insertWish(
+  AppDatabase db,
+  ({String name, DateTime at}) wish,
+) async => db.saveWish(
+  WishesCompanion.insert(
+    accountId: (await db.defaultAccountId())!,
+    name: wish.name,
+    emoji: defaultWishEmoji,
+    pricePaise: 0,
+    createdAt: Value(wish.at),
+  ),
+);
 
 Future<Bank?> _matchBank(AppDatabase db, String raw) async {
   final text = messageWords(raw).toLowerCase();

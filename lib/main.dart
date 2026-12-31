@@ -30,6 +30,8 @@ class _PaisaAppState extends ConsumerState<PaisaApp> {
         _refreshPrices();
         ref.invalidate(widgetSummaryProvider);
         ref.invalidate(nowProvider);
+        // Also when they are the same: iOS may allow them only since now.
+        _setReminders(ref.read(remindersJsonProvider));
         ref.invalidate(glassProvider);
       },
     );
@@ -52,6 +54,20 @@ class _PaisaAppState extends ConsumerState<PaisaApp> {
                 debugPrint('Categories write failed: ${e.runtimeType}'),
           );
     }, fireImmediately: true);
+    ref.listenManual(
+      remindersJsonProvider,
+      (_, json) => _setReminders(json),
+      fireImmediately: true,
+    );
+  }
+
+  void _setReminders(String? json) {
+    if (json == null) return;
+    ref
+        .read(remindersPublisherProvider)(json)
+        .catchError(
+          (Object e) => debugPrint('Reminders failed: ${e.runtimeType}'),
+        );
   }
 
   @override

@@ -34,15 +34,26 @@ enum Inbox {
       to: url)
   }
 
+  /// SPEC 3.3 wish line: a shared product, for the waiting list. Milliseconds let
+  /// the same one be shared again later.
+  static func appendWish(_ text: String, to url: URL, now: Date = Date()) throws {
+    try appendLine(
+      ["source": "wish", "text": limited(text), "received_at": milliseconds(now)], to: url)
+  }
+
+  private static func milliseconds(_ date: Date) -> String {
+    let iso = ISO8601DateFormatter()
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return iso.string(from: date)
+  }
+
   /// SPEC 3.3 quick_add line. Milliseconds keep two equal adds from sharing a fingerprint.
   static func appendQuickAdd(
     type: String, amountPaise: Int, categoryId: Int?, name: String?, to url: URL,
     now: Date = Date()
   ) throws {
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     var line: [String: Any] = [
-      "source": "quick_add", "received_at": iso.string(from: now), "type": type,
+      "source": "quick_add", "received_at": milliseconds(now), "type": type,
       "amount_paise": amountPaise,
     ]
     line["category_id"] = categoryId

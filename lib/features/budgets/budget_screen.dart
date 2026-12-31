@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +20,8 @@ import '../../domain/models.dart';
 import '../../data/ledger.dart';
 import '../../domain/safe_to_spend.dart';
 import '../bills/plan_screen.dart';
+import '../buying/buy_sheet.dart';
+import '../buying/waiting_list_screen.dart';
 import '../expenses/entries.dart';
 import '../settings/savings_screen.dart';
 import 'category_picker.dart';
@@ -30,8 +33,49 @@ import 'package:flutter/services.dart';
 
 /// The Budget tab: what is left of the salary, and each category's limit
 /// (SPEC 5.16).
-class BudgetScreen extends ConsumerWidget {
-  const BudgetScreen({super.key});
+class BudgetScreen extends ConsumerStatefulWidget {
+  const BudgetScreen({super.key, this.buyRequest, this.buyWish});
+
+  /// A new value opens the buying check (SPEC 5.31), on [buyWish] if given.
+  final String? buyRequest;
+  final int? buyWish;
+
+  @override
+  ConsumerState<BudgetScreen> createState() => _BudgetScreenState();
+}
+
+class _BudgetScreenState extends ConsumerState<BudgetScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.buyRequest != null) _openCheckAfterFrame();
+  }
+
+  @override
+  void didUpdateWidget(BudgetScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.buyRequest != null && widget.buyRequest != old.buyRequest) {
+      _openCheckAfterFrame();
+    }
+  }
+
+  void _openCheckAfterFrame() => WidgetsBinding.instance.addPostFrameCallback((
+    _,
+  ) async {
+    final db = ref.read(databaseProvider);
+    final id = widget.buyWish;
+    final wish = id == null
+        ? null
+        : await (db.select(db.wishes)..where(
+                (w) => w.id.equals(id) & w.state.equalsValue(WishState.waiting),
+              ))
+              .getSingleOrNull();
+    // The default one, as for the other links and what is shared.
+    final account = wish?.accountId ?? await db.defaultAccountId();
+    // One that was decided or deleted since has nothing left to ask.
+    if (!mounted || account == null || id != null && wish == null) return;
+    await openBuyCheck(context, ref, account: account, wish: wish);
+  });
 
   // The pencil and Add category both lead here (SPEC 5.16).
   void _openAllocate(BuildContext context) => showAppSheet<void>(
@@ -42,7 +86,7 @@ class BudgetScreen extends ConsumerWidget {
   );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final month = ref.watch(selectedMonthProvider);
     return Scaffold(
       appBar: tabAppBar(
@@ -69,17 +113,12 @@ class BudgetScreen extends ConsumerWidget {
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, _) =>
                 Center(child: Text('Could not load transactions: $error')),
-            data: (rows) => _list(context, ref, month, rows),
+            data: (rows) => _list(context, month, rows),
           ),
     );
   }
 
-  Widget _list(
-    BuildContext context,
-    WidgetRef ref,
-    String month,
-    List<TransactionRow> rows,
-  ) {
+  Widget _list(BuildContext context, String month, List<TransactionRow> rows) {
     final categories =
         ref.watch(categoriesProvider).value ?? const <Category>[];
     final budgets = ref.watch(budgetAmountsProvider).value ?? const {};
@@ -144,6 +183,11 @@ class BudgetScreen extends ConsumerWidget {
                 ),
               AddRow('Add category', onTap: () => _openAllocate(context)),
             ],
+          ),
+        if (ref.watch(currentAccountProvider) case final account?)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: BuyRow(account.id),
           ),
         if (uncategorised > 0)
           Padding(

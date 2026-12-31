@@ -335,6 +335,25 @@ class BillPayments extends Table {
   ];
 }
 
+/// Something the user thinks of buying (SPEC 5.31). In no total anywhere.
+@DataClassName('Wish')
+class Wishes extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().references(Accounts, #id)();
+  TextColumn get name => text()();
+  TextColumn get emoji => text()();
+  IntColumn get pricePaise => integer()(); // 0 until typed, for a shared one
+  IntColumn get categoryId =>
+      integer().nullable().references(Categories, #id)();
+  BoolColumn get isNeed => boolean().withDefault(const Constant(false))();
+  TextColumn get state =>
+      textEnum<WishState>().withDefault(const Constant('waiting'))();
+  // The day Paisa asks again, at midday as an event's days are.
+  DateTimeColumn get askOn => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get decidedAt => dateTime().nullable()();
+}
+
 @DataClassName('IngestLogRow')
 class IngestLog extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -380,6 +399,7 @@ class IngestLog extends Table {
     HoldingPrices,
     Bills,
     BillPayments,
+    Wishes,
     IngestLog,
     Settings,
   ],
@@ -389,7 +409,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'paisa'));
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -473,6 +493,7 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(bills);
         await m.createTable(billPayments);
       }
+      if (from < 14) await m.createTable(wishes);
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -929,6 +950,21 @@ class AppDatabase extends _$AppDatabase {
         ? row
         : row.copyWith(eventId: const Value(null), eventAuto: false);
   }
+
+  /// The newest first.
+  Stream<List<Wish>> watchWishes() =>
+      (select(wishes)..orderBy([(w) => OrderingTerm.desc(w.id)])).watch();
+
+  /// Adds a wish, or changes [existing].
+  Future<void> saveWish(WishesCompanion row, {Wish? existing}) =>
+      existing == null
+      ? into(wishes).insert(row)
+      : (update(wishes)..where((w) => w.id.equals(existing.id))).write(row);
+
+  Future<void> deleteWish(int id) =>
+      (delete(wishes)..where((w) => w.id.equals(id))).go();
+
+  Future<void> restoreWish(Wish wish) => into(wishes).insert(wish);
 
   Stream<List<Transfer>> watchTransfers() => select(transfers).watch();
 
@@ -1571,6 +1607,9 @@ class AppDatabase extends _$AppDatabase {
     await (update(bills)..where((b) => b.categoryId.equals(id))).write(
       const BillsCompanion(categoryId: Value(null)),
     );
+    await (update(wishes)..where((w) => w.categoryId.equals(id))).write(
+      const WishesCompanion(categoryId: Value(null)),
+    );
     await (delete(budgets)..where((b) => b.categoryId.equals(id))).go();
     await (delete(categories)..where((c) => c.id.equals(id))).go();
     await _dropFromFilter(id);
@@ -1688,8 +1727,8 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setDefaultAccount(int id) =>
       setSetting(_defaultAccountKey, '$id');
 
-  /// Transactions, transfers, purchases and sales of investments, bills and
-  /// events.
+  /// Transactions, transfers, purchases and sales of investments, bills,
+  /// events and wishes.
   Future<int> countAccountEntries(int id) async =>
       await transactions
           .count(where: (t) => t.accountId.equals(id))
@@ -1701,7 +1740,8 @@ class AppDatabase extends _$AppDatabase {
           .getSingle() +
       await trades.count(where: (t) => t.accountId.equals(id)).getSingle() +
       await bills.count(where: (b) => b.accountId.equals(id)).getSingle() +
-      await events.count(where: (e) => e.accountId.equals(id)).getSingle();
+      await events.count(where: (e) => e.accountId.equals(id)).getSingle() +
+      await wishes.count(where: (w) => w.accountId.equals(id)).getSingle();
 
   /// The default account cannot be archived or deleted (SPEC 5.20).
   Future<void> setAccountArchived(int id, bool archived) =>
@@ -1712,8 +1752,8 @@ class AppDatabase extends _$AppDatabase {
         );
       });
 
-  /// Only for an account with no transactions, transfers, trades, bills or
-  /// events; the foreign keys refuse others. Its salary, limits and balance
+  /// Only for an account with no transactions, transfers, trades, bills, events
+  /// or wishes; the foreign keys refuse others. Its salary, limits and balance
   /// points go with it.
   Future<void> deleteAccount(int id) => transaction(() async {
     await _putAway(id);

@@ -15,6 +15,9 @@ enum TransactionSource { sms, manual, share, email }
 
 enum IngestStatus { parsed, ignored, failed }
 
+/// SPEC 5.31: what became of something the user thought of buying.
+enum WishState { waiting, bought, skipped }
+
 enum Bank { hdfc }
 
 enum ExpenseFilter {

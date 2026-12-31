@@ -33,6 +33,10 @@ typedef SavedTransaction = ({
 /// The month of a bill that a new expense pays (SPEC 5.29).
 typedef BillToPay = ({Bill bill, String month});
 
+/// Something from the buying check that a new expense buys (SPEC 5.31): [row]
+/// has all of it, and changes [existing] if it was on the waiting list.
+typedef WishToBuy = ({Wish? existing, WishesCompanion row});
+
 /// Add when [existing] is null, otherwise edit (SPEC 5.3, 5.4). Returns what
 /// was saved, or null if dismissed.
 Future<SavedTransaction?> showTransactionSheet(
@@ -43,6 +47,7 @@ Future<SavedTransaction?> showTransactionSheet(
   int? startCategory,
   int? startAccount,
   BillToPay? pays,
+  WishToBuy? buys,
 }) => showAppSheet<SavedTransaction>(
   context,
   useSafeArea: true,
@@ -54,12 +59,14 @@ Future<SavedTransaction?> showTransactionSheet(
     startCategory,
     startAccount,
     pays,
+    buys,
   ),
 );
 
 /// Opens the sheet unless one is already up, then shows the saved row, which may
-/// be in another month or filtered out. [onDelete] adds a delete button.
-Future<void> openTransactionSheet(
+/// be in another month or filtered out. [onDelete] adds a delete button. Returns
+/// whether anything was saved.
+Future<bool> openTransactionSheet(
   BuildContext context,
   WidgetRef ref, [
   TransactionRow? row,
@@ -68,9 +75,10 @@ Future<void> openTransactionSheet(
   int? startCategory,
   int? startAccount,
   BillToPay? pays,
+  WishToBuy? buys,
 ]) async {
   final open = ref.read(transactionSheetOpenProvider.notifier);
-  if (open.state) return;
+  if (open.state) return false;
   open.state = true;
   final saved = await showTransactionSheet(
     context,
@@ -80,8 +88,9 @@ Future<void> openTransactionSheet(
     startCategory: startCategory,
     startAccount: startAccount,
     pays: pays,
+    buys: buys,
   ).whenComplete(() => open.state = false);
-  if (saved == null || !context.mounted) return;
+  if (saved == null || !context.mounted) return saved != null;
   ref.read(pickedMonthProvider.notifier).state = Period.containing(
     saved.occurredAt,
     ref.read(salaryDayProvider).value,
@@ -99,6 +108,7 @@ Future<void> openTransactionSheet(
   if (account != null && account != ref.read(currentAccountProvider)?.id) {
     await ref.read(databaseProvider).setCurrentAccount(account);
   }
+  return true;
 }
 
 class _TransactionSheet extends ConsumerStatefulWidget {
@@ -109,6 +119,7 @@ class _TransactionSheet extends ConsumerStatefulWidget {
     this.startCategory,
     this.startAccount,
     this.pays,
+    this.buys,
   );
 
   final TransactionRow? existing;
@@ -117,6 +128,7 @@ class _TransactionSheet extends ConsumerStatefulWidget {
   final int? startCategory;
   final int? startAccount;
   final BillToPay? pays;
+  final WishToBuy? buys;
 
   @override
   ConsumerState<_TransactionSheet> createState() => _TransactionSheetState();
@@ -176,16 +188,26 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
   void _load() {
     final existing = widget.existing;
     final bill = widget.pays?.bill;
-    final paise = existing?.amountPaise ?? bill?.amountPaise;
+    final wish = widget.buys?.row;
+    final paise =
+        existing?.amountPaise ?? bill?.amountPaise ?? wish?.pricePaise.value;
     _amount = paise == null ? '' : Money.keypadText(paise);
-    _title.text = existing?.counterparty ?? bill?.name ?? '';
+    _title.text =
+        existing?.counterparty ?? bill?.name ?? wish?.name.value ?? '';
     _note.text = existing?.note ?? '';
     _editing = _shown = null;
     _morph.value = 0;
     _type = existing?.type ?? widget.startType ?? TransactionType.debit;
     _categoryId = _stripFirst =
-        existing?.categoryId ?? widget.startCategory ?? bill?.categoryId;
-    _accountId = existing?.accountId ?? widget.startAccount ?? bill?.accountId;
+        existing?.categoryId ??
+        widget.startCategory ??
+        bill?.categoryId ??
+        wish?.categoryId.value;
+    _accountId =
+        existing?.accountId ??
+        widget.startAccount ??
+        bill?.accountId ??
+        wish?.accountId.value;
     _pickedEvent = null;
     _date = existing?.occurredAt ?? DateTime.now();
     _error = null;
@@ -418,6 +440,17 @@ class _TransactionSheetState extends ConsumerState<_TransactionSheet>
         final pays = widget.pays;
         if (pays != null && _type == TransactionType.debit) {
           await db.linkPayment(pays.bill.id, pays.month, id, byUser: true);
+        }
+        final buys = widget.buys;
+        if (buys != null && _type == TransactionType.debit) {
+          await db.saveWish(
+            buys.row.copyWith(
+              state: const Value(WishState.bought),
+              askOn: const Value(null),
+              decidedAt: Value(DateTime.now()),
+            ),
+            existing: buys.existing,
+          );
         }
       });
     } else {

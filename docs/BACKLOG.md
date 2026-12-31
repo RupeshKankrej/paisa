@@ -71,3 +71,6 @@
 - Trips and events when there is no salary account at all: Settings then has no Plan page to open (Phase 26).
 - A search in "Add earlier expenses", which lists every transaction that is in no trip, newest first.
 - Tap a day on a trip's charts to see its exact amount, as on Analytics.
+- Something bought while a trip runs comes out of that trip's money, but the buying check counts it against safe to spend and the category limit, so it is too strict then (Phase 27).
+- Keep a shared product's link beside its name, to open the shop again from the waiting list (SPEC 5.31 keeps only the first line).
+- The message after Remind me or Skip it covers half of Budget's + button for five seconds, as Budget has no messenger of its own.
